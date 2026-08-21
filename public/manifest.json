@@ -1,0 +1,17 @@
+{
+  "short_name": "Flipbook AI",
+  "name": "Flipbook & Publication Intelligente",
+  "description": "Consultez et créez des Flipbooks interactifs avec lecture hors connexion",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#0f172a",
+  "theme_color": "#1e293b",
+  "display": "standalone",
+  "orientation": "portrait"
+}

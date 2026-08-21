@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Test</title>
+    <script src="https://cdn.jsdelivr.net/npm/page-flip/dist/js/page-flip.browser.js"></script>
+</head>
+<body>
+    <div id="flipbook">
+        <div class="page">Page 1</div>
+        <div class="page">Page 2</div>
+    </div>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            try {
+                const pageFlip = new St.PageFlip(document.getElementById('flipbook'), {
+                    width: 800,
+                    height: 1131
+                });
+                pageFlip.loadFromHTML(document.querySelectorAll('.page'));
+                console.log("Success");
+            } catch (e) {
+                console.error(e);
+            }
+        });
+    </script>
+</body>
+</html>

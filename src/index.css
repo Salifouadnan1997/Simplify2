@@ -1,0 +1,709 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Montserrat:wght@400;600;800&family=Space+Grotesk:wght@400;700&family=JetBrains+Mono:wght@400;700&family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Lora:ital,wght@0,400;0,700&family=Caveat:wght@400;700&family=Dancing+Script:wght@400;700&family=Pacifico&family=Great+Vibes&family=Sacramento&family=Satisfy&family=Alex+Brush&family=Allura&family=Marck+Script&family=Reenie+Beanie&family=Kaushan+Script&family=Yellowtail&family=Parisienne&family=Cinzel:wght@400;700;800&family=Poppins:wght@400;600;800&family=Oswald:wght@400;700&family=Raleway:wght@400;700&family=Nunito:wght@400;700&family=Quicksand:wght@400;700&family=Syne:wght@700;800&family=Merriweather:wght@400;700&family=Cormorant+Garamond:ital,wght@0,400;0,700;1,400&family=EB+Garamond:ital,wght@0,400;0,700&family=Libre+Baskerville:wght@400;700&family=PT+Serif:wght@400;700&family=DM+Serif+Display&family=Righteous&family=Playball&family=Lobster&family=Fredoka:wght@400;700&family=Comfortaa:wght@400;700&family=Ultra&family=Abril+Fatface&family=Bebas+Neue&family=Cinzel+Decorative:wght@700&display=swap');
+@import "tailwindcss";
+
+@utility container-size {
+  container-type: size;
+}
+
+@utility text-auto-scale {
+  font-size: clamp(8px, 1.5cqh + 1cqw, 18px);
+}
+
+@theme {
+  --font-sans: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Playfair Display", ui-serif, Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Custom Canva animations */
+@keyframes canva-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes canva-slide-up {
+  from { transform: translateY(20px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes canva-bounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+@keyframes canva-typewriter {
+  from { width: 0; }
+  to { width: 100%; }
+}
+
+.animate-canva-fade {
+  animation: canva-fade 1s ease-out forwards;
+}
+
+.animate-canva-slide-up {
+  animation: canva-slide-up 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-canva-bounce {
+  animation: canva-bounce 2s infinite ease-in-out;
+}
+
+.animate-canva-typewriter {
+  overflow: hidden;
+  white-space: pre-wrap;
+  animation: canva-fade 1.5s ease-out forwards;
+}
+
+
+/* Custom Scrollbar for Dark Sidebar */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+}
+.custom-scrollbar:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+/* Custom Horizontal Scrollbar */
+.custom-scrollbar-h::-webkit-scrollbar {
+  height: 4px;
+}
+.custom-scrollbar-h::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar-h::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.1);
+  border-radius: 4px;
+}
+.custom-scrollbar-h:hover::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.scrollbar-none, .hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar, .hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Instant rotation animation on click */
+@keyframes rotateClick {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+.rotate-animation {
+  animation: rotateClick 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+
+/* Realistic 3D Page Turn Animations */
+@keyframes turnPageRight {
+  0% { 
+    transform: perspective(2000px) rotateY(0deg);
+    transform-origin: left center;
+    box-shadow: 0 0 0 rgba(0,0,0,0);
+  }
+  50% {
+    box-shadow: -20px 0 50px rgba(0,0,0,0.2);
+  }
+  100% { 
+    transform: perspective(2000px) rotateY(-180deg);
+    transform-origin: left center;
+    box-shadow: -50px 0 100px rgba(0,0,0,0.3);
+  }
+}
+
+@keyframes turnPageLeft {
+  0% { 
+    transform: perspective(2000px) rotateY(0deg);
+    transform-origin: right center;
+    box-shadow: 0 0 0 rgba(0,0,0,0);
+  }
+  50% {
+    box-shadow: 20px 0 50px rgba(0,0,0,0.2);
+  }
+  100% { 
+    transform: perspective(2000px) rotateY(180deg);
+    transform-origin: right center;
+    box-shadow: 50px 0 100px rgba(0,0,0,0.3);
+  }
+}
+
+.animate-page-turn-right {
+  animation: turnPageRight 0.6s cubic-bezier(0.645, 0.045, 0.355, 1.000) forwards;
+  z-index: 50;
+  backface-visibility: hidden;
+  transform-style: preserve-3d;
+}
+
+.animate-page-turn-left {
+  animation: turnPageLeft 0.6s cubic-bezier(0.645, 0.045, 0.355, 1.000) forwards;
+  z-index: 50;
+  backface-visibility: hidden;
+  transform-style: preserve-3d;
+}
+
+/* 3D Depth Transition */
+@keyframes turn3DNext {
+  0% { transform: perspective(1600px) rotateY(0deg) scale(1); opacity: 1; }
+  50% { transform: perspective(1600px) rotateY(-90deg) scale(0.92); opacity: 0.85; }
+  100% { transform: perspective(1600px) rotateY(-180deg) scale(1); opacity: 1; }
+}
+@keyframes turn3DPrev {
+  0% { transform: perspective(1600px) rotateY(0deg) scale(1); opacity: 1; }
+  50% { transform: perspective(1600px) rotateY(90deg) scale(0.92); opacity: 0.85; }
+  100% { transform: perspective(1600px) rotateY(180deg) scale(1); opacity: 1; }
+}
+.animate-page-3d-next {
+  animation: turn3DNext 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  transform-origin: left center;
+  backface-visibility: hidden;
+  transform-style: preserve-3d;
+}
+.animate-page-3d-prev {
+  animation: turn3DPrev 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  transform-origin: right center;
+  backface-visibility: hidden;
+  transform-style: preserve-3d;
+}
+
+/* Slide Transition */
+@keyframes slideNext {
+  0% { transform: translateX(100%); opacity: 0.8; }
+  100% { transform: translateX(0); opacity: 1; }
+}
+@keyframes slidePrev {
+  0% { transform: translateX(-100%); opacity: 0.8; }
+  100% { transform: translateX(0); opacity: 1; }
+}
+.animate-page-slide-next { animation: slideNext 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.animate-page-slide-prev { animation: slidePrev 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+/* Fade Transition */
+@keyframes fadePage {
+  0% { opacity: 0; transform: scale(0.98); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.animate-page-fade { animation: fadePage 0.35s ease-out forwards; }
+
+/* Book Curl Transition */
+@keyframes bookCurlNext {
+  0% { transform: perspective(1800px) rotateY(0deg) rotateZ(0deg); box-shadow: -5px 0 15px rgba(0,0,0,0.1); }
+  50% { transform: perspective(1800px) rotateY(-85deg) rotateZ(-1.5deg) skewY(-1.5deg); box-shadow: -25px 15px 35px rgba(0,0,0,0.35); }
+  100% { transform: perspective(1800px) rotateY(-180deg) rotateZ(0deg); box-shadow: -40px 0 60px rgba(0,0,0,0.4); }
+}
+@keyframes bookCurlPrev {
+  0% { transform: perspective(1800px) rotateY(0deg) rotateZ(0deg); box-shadow: 5px 0 15px rgba(0,0,0,0.1); }
+  50% { transform: perspective(1800px) rotateY(85deg) rotateZ(1.5deg) skewY(1.5deg); box-shadow: 25px 15px 35px rgba(0,0,0,0.35); }
+  100% { transform: perspective(1800px) rotateY(180deg) rotateZ(0deg); box-shadow: 40px 0 60px rgba(0,0,0,0.4); }
+}
+.animate-page-book-next {
+  animation: bookCurlNext 0.6s cubic-bezier(0.645, 0.045, 0.355, 1.000) forwards;
+  transform-origin: left center;
+  backface-visibility: hidden;
+  transform-style: preserve-3d;
+}
+.animate-page-book-prev {
+  animation: bookCurlPrev 0.6s cubic-bezier(0.645, 0.045, 0.355, 1.000) forwards;
+  transform-origin: right center;
+  backface-visibility: hidden;
+  transform-style: preserve-3d;
+}
+
+/* Magazine Shift Transition */
+@keyframes magazineNext {
+  0% { transform: translateX(35px) scale(0.96); opacity: 0; }
+  100% { transform: translateX(0) scale(1); opacity: 1; }
+}
+@keyframes magazinePrev {
+  0% { transform: translateX(-35px) scale(0.96); opacity: 0; }
+  100% { transform: translateX(0) scale(1); opacity: 1; }
+}
+.animate-page-magazine-next { animation: magazineNext 0.45s cubic-bezier(0.25, 1, 0.5, 1) forwards; }
+.animate-page-magazine-prev { animation: magazinePrev 0.45s cubic-bezier(0.25, 1, 0.5, 1) forwards; }
+
+/* Background Textures & Patterns */
+.bg-texture-paper {
+  background-color: #f7f4ed;
+  background-image: radial-gradient(#d5cebe 0.75px, transparent 0.75px), radial-gradient(#d5cebe 0.75px, #f7f4ed 0.75px);
+  background-size: 30px 30px;
+  background-position: 0 0, 15px 15px;
+}
+.bg-texture-wood {
+  background: linear-gradient(135deg, #2c1810 0%, #1c0e09 40%, #2a160d 70%, #150a06 100%);
+  position: relative;
+}
+.bg-texture-wood::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, rgba(255,255,255,0.02) 0px, rgba(255,255,255,0.02) 2px, transparent 2px, transparent 12px);
+  pointer-events: none;
+}
+.bg-texture-leather {
+  background: linear-gradient(135deg, #3d2314 0%, #23120a 50%, #150904 100%);
+  box-shadow: inset 0 0 100px rgba(0,0,0,0.8);
+}
+.bg-texture-elegant {
+  background: radial-gradient(circle at center, #1e1b2e 0%, #110f1c 50%, #08070e 100%);
+}
+.bg-texture-gradient {
+  background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #311042 100%);
+}
+.bg-texture-dark-premium {
+  background: radial-gradient(ellipse at top, #1e293b 0%, #0f172a 60%, #020617 100%);
+}
+
+/* Page shadow overlay during flip */
+.page-shadow-next {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to left, rgba(0,0,0,0.3), transparent);
+  pointer-events: none;
+  z-index: 51;
+  animation: fadeOut 0.8s ease-in-out forwards;
+}
+
+.page-shadow-prev {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, rgba(0,0,0,0.3), transparent);
+  pointer-events: none;
+  z-index: 51;
+  animation: fadeOut 0.8s ease-in-out forwards;
+}
+
+@keyframes fadeOut {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* Force inherited font sizes for document text to prevent inline styles from breaking zoom */
+.document-page-content p,
+.document-page-content span,
+.document-page-content div,
+.document-page-content ul,
+.document-page-content ol,
+.document-page-content li,
+/* Document text visibility & color inheritance rules */
+.document-page-content,
+.document-page-content *,
+.dark .document-page-content,
+.dark .document-page-content * {
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+
+/* Cover page full isolation & typography protection */
+.cover-page-container,
+.cover-page-wrapper,
+[data-cover-page="true"] {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  overflow: hidden !important;
+}
+
+.cover-page-container h1, .cover-page-wrapper h1, [data-cover-page="true"] h1,
+.cover-page-container h1 *, .cover-page-wrapper h1 *, [data-cover-page="true"] h1 * {
+  font-size: unset;
+  margin-top: unset;
+  margin-bottom: unset;
+  line-height: unset;
+}
+
+.cover-page-container h2, .cover-page-wrapper h2, [data-cover-page="true"] h2,
+.cover-page-container h2 *, .cover-page-wrapper h2 *, [data-cover-page="true"] h2 * {
+  font-size: unset;
+  margin-top: unset;
+  margin-bottom: unset;
+  line-height: unset;
+}
+
+.cover-page-container h3, .cover-page-wrapper h3, [data-cover-page="true"] h3,
+.cover-page-container h3 *, .cover-page-wrapper h3 *, [data-cover-page="true"] h3 * {
+  font-size: unset;
+  margin-top: unset;
+  margin-bottom: unset;
+  line-height: unset;
+}
+
+.cover-page-container h4, .cover-page-wrapper h4, [data-cover-page="true"] h4,
+.cover-page-container h4 *, .cover-page-wrapper h4 *, [data-cover-page="true"] h4 * {
+  font-size: unset;
+  margin-top: unset;
+  margin-bottom: unset;
+  line-height: unset;
+}
+
+.cover-page-container p, .cover-page-wrapper p, [data-cover-page="true"] p {
+  margin-top: unset;
+  margin-bottom: unset;
+  line-height: unset;
+}
+
+/* Base heading styles relative to the document font size (excluding cover page elements) */
+.document-page-content h1:not(.cover-page-wrapper *):not([data-cover-page="true"] *),
+.document-page-content h1:not(.cover-page-wrapper *):not([data-cover-page="true"] *) * { font-size: 1.8em !important; font-weight: 800 !important; margin-top: 0.5em !important; margin-bottom: 0 !important; line-height: 1.25 !important; }
+
+.document-page-content h2:not(.cover-page-wrapper *):not([data-cover-page="true"] *),
+.document-page-content h2:not(.cover-page-wrapper *):not([data-cover-page="true"] *) * { font-size: 1.4em !important; font-weight: 700 !important; margin-top: 0.4em !important; margin-bottom: 0.2em !important; line-height: 1.3 !important; }
+
+.document-page-content h3:not(.cover-page-wrapper *):not([data-cover-page="true"] *),
+.document-page-content h3:not(.cover-page-wrapper *):not([data-cover-page="true"] *) * { font-size: 1.2em !important; font-weight: 700 !important; margin-top: 0.35em !important; margin-bottom: 0.2em !important; line-height: 1.35 !important; }
+
+.document-page-content h4:not(.cover-page-wrapper *):not([data-cover-page="true"] *),
+.document-page-content h4:not(.cover-page-wrapper *):not([data-cover-page="true"] *) * { font-size: 1.1em !important; font-weight: 600 !important; margin-top: 0.3em !important; margin-bottom: 0.2em !important; }
+
+/* Ensure the very first element on any page starts flush at the top header margin */
+.document-page-content > *:first-child,
+.document-page-content > h1:first-child,
+.document-page-content > h2:first-child,
+.document-page-content > h3:first-child,
+.document-page-content > h4:first-child,
+.document-page-content > p:first-child,
+.document-page-content > div:first-child,
+.document-page-content h1:first-of-type:first-child,
+.document-page-content h2:first-of-type:first-child,
+.document-page-content h3:first-of-type:first-child,
+.document-page-content > div:first-child > *:first-child {
+  margin-top: 0 !important;
+  padding-top: 0 !important;
+}
+
+.document-page-content p {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  line-height: 1.5 !important;
+}
+
+.document-page-content p:empty {
+  min-height: 1.25em !important;
+}
+
+.document-page-content div {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+.document-page-content div:empty {
+  min-height: 1.25em !important;
+}
+
+.document-page-content,
+.document-page-content *,
+.st-page-content,
+.st-page-content * {
+  overflow-wrap: break-word !important;
+  word-break: break-word !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.document-page-content pre,
+.document-page-content code {
+  white-space: pre-wrap !important;
+  overflow-wrap: break-word !important;
+  word-break: break-word !important;
+  max-width: 100% !important;
+}
+
+.document-page-content table {
+  width: 100% !important;
+  max-width: 100% !important;
+  table-layout: fixed !important;
+  border-collapse: collapse !important;
+  margin-top: 0.5em !important;
+  margin-bottom: 0.5em !important;
+  overflow-wrap: break-word !important;
+  word-break: break-word !important;
+}
+
+.document-page-content td, .document-page-content th {
+  border: 1px solid rgba(0, 0, 0, 0.2) !important;
+  padding: 6px 8px !important;
+  text-align: left !important;
+  overflow-wrap: break-word !important;
+  word-break: break-word !important;
+}
+
+.document-page-content sup { font-size: 0.75em !important; vertical-align: super; }
+.document-page-content sub { font-size: 0.75em !important; vertical-align: sub; }
+
+/* Override any inline styles setting transparent or white text */
+.document-page-content [style*="color: transparent"],
+.document-page-content [style*="color:rgba(0,0,0,0)"],
+.document-page-content [style*="color: rgba(0, 0, 0, 0)"],
+.document-page-content [style*="color: white"],
+.document-page-content [style*="color: #fff"],
+.document-page-content [style*="color:#fff"],
+.document-page-content [style*="color: rgb(255"],
+.document-page-content .text-white,
+.document-page-content .dark\:text-white {
+  
+}
+
+@utility container-size {
+  container-type: size;
+}
+
+@utility text-auto-scale {
+  font-size: clamp(8px, 1.5cqh + 1cqw, 18px);
+}
+
+
+/* Fix word merging in bold titles when aligned */
+.document-page-content h1,
+.document-page-content h2,
+.document-page-content h3,
+.document-page-content h4,
+.document-page-content b,
+.document-page-content strong {
+  word-spacing: normal !important;
+  letter-spacing: normal !important;
+  
+}
+
+
+
+
+/* Ensure transform is ONLY applied to the global page container, never to individual text elements */
+.document-page-content h1,
+.document-page-content h2,
+.document-page-content h3,
+.document-page-content h4,
+.document-page-content p,
+.document-page-content li,
+.document-page-content img,
+.document-page-content table {
+  break-inside: avoid !important;
+  page-break-inside: avoid !important;
+}
+
+.document-page-content p,
+.document-page-content span,
+.document-page-content h1,
+.document-page-content h2,
+.document-page-content h3,
+.document-page-content h4,
+.document-page-content li {
+  transform: none !important;
+}
+
+/* Responsive padding and margins for Flipbook Container across desktop and mobile screen sizes */
+#flipbook-container,
+.flipbook-container {
+  box-sizing: border-box;
+  padding: 12px;
+  transition: padding 0.2s ease-in-out;
+}
+
+@media (max-width: 639px) {
+  #flipbook-container,
+  .flipbook-container {
+    padding: 8px 4px;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  #flipbook-container,
+  .flipbook-container {
+    padding: 16px 12px;
+  }
+}
+
+@media (min-width: 1024px) {
+  #flipbook-container,
+  .flipbook-container {
+    padding: 24px 32px;
+  }
+}
+
+@media (min-width: 1536px) {
+  #flipbook-container,
+  .flipbook-container {
+    padding: 32px 48px;
+  }
+}
+
+
+/* Print optimization for A4 documents and flipbook printing */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+  
+  html, body {
+    width: 210mm !important;
+    height: auto !important;
+    min-height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    overflow: visible !important;
+  }
+
+  /* Hide all non-essential UI, buttons, headers, sidebars, modals, page fold corners, and elements positioned outside pages */
+  header, nav, footer, button, .no-print, .page-corner-fold, .page-outer-footer, #viewer-header, .st-btn, #controls, #toc-modal, .fixed, #sommaire-btn, #print-btn, #prev-btn, #next-btn, [role="dialog"], .sidebar, #toolbar, [id^="document-page-wrapper-"] > div[style*="bottom: -"], [id^="document-page-wrapper-"] > div.page-footer-outer {
+    display: none !important;
+  }
+
+  /* Force workspace wrappers and containers to fill sheet cleanly without outer margins/backgrounds */
+  #document-wrapper, #document-wrapper > div, #document-pages-container, #flipbook-container, #book, main, #root, .app-container {
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: block !important;
+    position: static !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    border: none !important;
+    gap: 0 !important;
+  }
+
+  /* Reset St.PageFlip internal wrappers during print */
+  #book > div, .st-page-wrapper, .st-hard, .st-page-container, .st-container {
+    position: static !important;
+    display: block !important;
+    width: 210mm !important;
+    height: 297mm !important;
+    transform: none !important;
+    left: auto !important;
+    top: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    box-shadow: none !important;
+    border: none !important;
+    float: none !important;
+  }
+
+  /* Outer page wrapper for each sheet */
+  [id^="document-page-wrapper-"], #document-page-viewer-cover {
+    width: 210mm !important;
+    height: 297mm !important;
+    max-height: 297mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: block !important;
+    position: relative !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    box-shadow: none !important;
+    border: none !important;
+    outline: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    overflow: hidden !important;
+  }
+
+  /* CRITICAL: Avoid trailing blank page at end of printed document */
+  [id^="document-page-wrapper-"]:last-child, #document-page-viewer-cover:last-child, .st-page:last-child, .print-page:last-child, .pdf-page:last-child {
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+  }
+
+  /* Inner page container scaled accurately to 210mm x 297mm A4 */
+  [id^="document-page-container-"], #document-page-viewer-cover > div {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 800px !important;
+    height: 1122px !important;
+    transform: scale(calc(210mm / 800px)) !important;
+    transform-origin: top left !important;
+    border: none !important;
+    box-shadow: none !important;
+    outline: none !important;
+    border-radius: 0 !important;
+    ring: 0 !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+  }
+
+  /* Flipbook / print-page / pdf-page elements */
+  .st-page, .print-page, .pdf-page {
+    display: block !important;
+    position: relative !important;
+    width: 210mm !important;
+    height: 297mm !important;
+    page-break-before: auto !important;
+    page-break-after: always !important;
+    page-break-inside: avoid !important;
+    break-before: auto !important;
+    break-after: page !important;
+    break-inside: avoid !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    outline: none !important;
+    border-radius: 0 !important;
+    transform: none !important;
+    overflow: hidden !important;
+    background: #ffffff !important;
+    left: 0 !important;
+    top: 0 !important;
+  }
+
+  /* Scale the virtual canvas to 100% of 210mm x 297mm A4 */
+  .page-scaler {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 800px !important;
+    height: 1131.43px !important;
+    transform: scale(calc(210mm / 800px)) !important;
+    transform-origin: top left !important;
+    border: none !important;
+    box-shadow: none !important;
+    outline: none !important;
+    border-radius: 0 !important;
+  }
+
+  .st-page img, .print-page img, .pdf-page img {
+    border: none !important;
+    outline: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .back-cover-page {
+    background: #0f172a !important;
+    color: #f8fafc !important;
+  }
+}
+
+::highlight(tts-word) {
+  background-color: rgba(34, 197, 94, 0.4);
+  border-bottom: 2px solid #22c55e;
+  color: inherit;
+}
