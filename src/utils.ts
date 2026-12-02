@@ -1,5 +1,11 @@
 import React from 'react';
 import { SmartDocument, DocumentStyleSettings, DocumentTheme } from "./types";
+import { 
+  getSavedDocuments as getSavedDocumentsCloud, 
+  saveDocument as saveDocumentCloud, 
+  deleteDocument as deleteDocumentCloud 
+} from "./lib/syncService";
+import { sanitizeRichHtml } from "./lib/sanitizeHtml";
 
 export const GLOBAL_DOCUMENT_TYPOGRAPHY_CSS = `
 /* Cover page full isolation & typography protection */
@@ -43,7 +49,7 @@ export const GLOBAL_DOCUMENT_TYPOGRAPHY_CSS = `
   background: transparent !important;
   background-color: transparent !important;
 }
-.page, .page-scaler, .page-content, .document-page-content, .stf__item, .stf__surface {
+.page, .page-scaler, .page-content, .stf__item, .stf__surface {
   background-color: #ffffff !important;
   background: #ffffff !important;
   -webkit-backface-visibility: hidden !important;
@@ -61,12 +67,30 @@ export const GLOBAL_DOCUMENT_TYPOGRAPHY_CSS = `
   opacity: 1 !important;
 }
 .document-page-content {
+  background: transparent !important;
+  background-color: transparent !important;
   text-align: justify !important;
   text-justify: inter-word !important;
   text-align-last: left;
   white-space: normal !important;
   word-spacing: normal !important;
   letter-spacing: normal !important;
+}
+.document-page-content a[data-internal-page],
+.document-page-content a[href^="#page-"] {
+  color: #2563eb;
+  text-decoration: underline;
+  text-decoration-color: rgba(37, 99, 235, 0.45);
+  text-underline-offset: 2px;
+  cursor: pointer;
+  border-radius: 3px;
+  padding: 0 2px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.document-page-content a[data-internal-page]:hover,
+.document-page-content a[href^="#page-"]:hover {
+  background-color: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
 }
 .document-page-content p {
   text-align: justify !important;
@@ -227,16 +251,23 @@ export function getLineHeightValue(lineSpacing: string | undefined): number {
   return 1.5;
 }
 
-export function getPagePadding(settings: DocumentStyleSettings, isFirstPage?: boolean): { paddingLeft: string, paddingRight: string, paddingTop: string, paddingBottom: string } {
-  const defaultSide = settings.margins === "narrow" ? 28 : settings.margins === "wide" ? 56 : 42;
-  const defaultTop = settings.margins === "narrow" ? 24 : settings.margins === "wide" ? 44 : 32;
-  const defaultBottom = settings.margins === "narrow" ? 32 : settings.margins === "wide" ? 64 : 48;
+export function getPagePadding(settings?: DocumentStyleSettings, isFirstPage?: boolean): { paddingLeft: string, paddingRight: string, paddingTop: string, paddingBottom: string } {
+  const safeSettings = settings || {
+    font: "Inter",
+    fontSize: "md",
+    lineSpacing: "normal",
+    margins: "standard",
+    themeId: "classic-navy"
+  };
+  const defaultSide = safeSettings.margins === "narrow" ? 28 : safeSettings.margins === "wide" ? 56 : 42;
+  const defaultTop = safeSettings.margins === "narrow" ? 24 : safeSettings.margins === "wide" ? 44 : 32;
+  const defaultBottom = safeSettings.margins === "narrow" ? 32 : safeSettings.margins === "wide" ? 64 : 48;
 
-  const leftPx = settings.marginLeft !== undefined ? settings.marginLeft : defaultSide;
-  const rightPx = settings.marginRight !== undefined ? settings.marginRight : defaultSide;
+  const leftPx = safeSettings.marginLeft !== undefined ? safeSettings.marginLeft : defaultSide;
+  const rightPx = safeSettings.marginRight !== undefined ? safeSettings.marginRight : defaultSide;
   
-  let topPx = settings.marginTop !== undefined ? settings.marginTop : defaultTop;
-  let bottomPx = settings.marginBottom !== undefined ? settings.marginBottom : defaultBottom;
+  let topPx = safeSettings.marginTop !== undefined ? safeSettings.marginTop : defaultTop;
+  let bottomPx = safeSettings.marginBottom !== undefined ? safeSettings.marginBottom : defaultBottom;
 
   return {
     paddingLeft: `${leftPx}px`,
@@ -246,26 +277,33 @@ export function getPagePadding(settings: DocumentStyleSettings, isFirstPage?: bo
   };
 }
 
-export function getDocumentInlineStyles(settings: DocumentStyleSettings): React.CSSProperties {
-  const defaultSide = settings.margins === "narrow" ? 24 : settings.margins === "wide" ? 60 : 36;
-  const leftPx = settings.marginLeft !== undefined ? settings.marginLeft : defaultSide;
-  const rightPx = settings.marginRight !== undefined ? settings.marginRight : defaultSide;
+export function getDocumentInlineStyles(settings?: DocumentStyleSettings): React.CSSProperties {
+  const safeSettings = settings || {
+    font: "Inter",
+    fontSize: "md",
+    lineSpacing: "normal",
+    margins: "standard",
+    themeId: "classic-navy"
+  };
+  const defaultSide = safeSettings.margins === "narrow" ? 24 : safeSettings.margins === "wide" ? 60 : 36;
+  const leftPx = safeSettings.marginLeft !== undefined ? safeSettings.marginLeft : defaultSide;
+  const rightPx = safeSettings.marginRight !== undefined ? safeSettings.marginRight : defaultSide;
 
   return {
-    fontSize: `${getFontSizePixels(settings.fontSize)}px`,
-    lineHeight: getLineHeightValue(settings.lineSpacing),
-    fontFamily: getFontCssStack(settings.font),
-    fontWeight: settings.bold ? "bold" : "normal",
-    fontStyle: settings.italic ? "italic" : "normal",
-    textDecoration: settings.underline ? "underline" : "none",
-    textTransform: settings.uppercase ? "uppercase" : "none",
-    textAlign: settings.alignment || "justify",
-    color: settings.textColor || "#334155",
-    opacity: (settings.textOpacity !== undefined ? settings.textOpacity : 100) / 100,
-    letterSpacing: settings.letterSpacing === "tight" ? "-0.05em" : settings.letterSpacing === "wide" ? "0.15em" : "normal",
-    transform: `translate(${settings.xOffset || 0}px, ${settings.yOffset || 0}px)`,
+    fontSize: `${getFontSizePixels(safeSettings.fontSize || "md")}px`,
+    lineHeight: getLineHeightValue(safeSettings.lineSpacing),
+    fontFamily: getFontCssStack(safeSettings.font),
+    fontWeight: safeSettings.bold ? "bold" : "normal",
+    fontStyle: safeSettings.italic ? "italic" : "normal",
+    textDecoration: safeSettings.underline ? "underline" : "none",
+    textTransform: safeSettings.uppercase ? "uppercase" : "none",
+    textAlign: safeSettings.alignment || "justify",
+    color: safeSettings.textColor || "#334155",
+    opacity: (safeSettings.textOpacity !== undefined ? safeSettings.textOpacity : 100) / 100,
+    letterSpacing: safeSettings.letterSpacing === "tight" ? "-0.05em" : safeSettings.letterSpacing === "wide" ? "0.15em" : "normal",
+    transform: `translate(${safeSettings.xOffset || 0}px, ${safeSettings.yOffset || 0}px)`,
     position: "relative",
-    zIndex: settings.layerPosition === "back" ? 0 : 20,
+    zIndex: safeSettings.layerPosition === "back" ? 0 : 5,
   };
 }
 
@@ -659,6 +697,18 @@ export function removeImageBackground(
         alphaMap.set(tempAlpha);
       }
 
+      // Safety check: if flood-fill wiped out > 94% of the image, preserve original image so it never becomes blank
+      let remainingOpaqueCount = 0;
+      for (let i = 0; i < totalPixels; i++) {
+        if (alphaMap[i] > 0.15 && data[i * 4 + 3] > 20) {
+          remainingOpaqueCount++;
+        }
+      }
+      if (remainingOpaqueCount < totalPixels * 0.06) {
+        resolve(base64Data);
+        return;
+      }
+
       // 6. Apply Alpha Mask with ZERO Color Darkening!
       for (let i = 0; i < totalPixels; i++) {
         const pIdx = i * 4;
@@ -768,12 +818,6 @@ export function isSupabaseConfigured(): boolean {
   return false; // Will default to false to safely use the IndexedDB/localStorage fallback, but can be updated.
 }
 
-import { 
-  getSavedDocuments as getSavedDocumentsCloud, 
-  saveDocument as saveDocumentCloud, 
-  deleteDocument as deleteDocumentCloud 
-} from "./lib/syncService";
-
 // Retrieve saved documents (async with cloud synchronization)
 export async function getSavedDocuments(): Promise<SmartDocument[]> {
   return await getSavedDocumentsCloud();
@@ -797,13 +841,18 @@ export function createNewBlankDocument(
   visualHeight?: number, 
   visualFormat?: string
 ): SmartDocument {
+  const defaultW = isVisualMode ? (visualWidth || 1080) : 794;
+  const defaultH = isVisualMode ? (visualHeight || 1080) : 1123;
+  const defaultFormat = isVisualMode ? (visualFormat || "custom") : "a4";
+
   return {
     id: "doc_" + Math.random().toString(36).substr(2, 9),
     title,
-    content: isVisualMode ? "" : "Écrivez ou dictez votre texte ici, ou importez un document à analyser...\n\nExemple de texte avec variables :\nLe présent contrat est établi le [Date] par et entre l'auteur de l'œuvre [Nom de l'auteur] d'une part, et la société [Nom de l'entreprise] d'autre part.",
+    content: isVisualMode ? "" : "<p>Saisissez votre texte ici.</p>",
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     type: isVisualMode ? "Visuel" : "Contrat",
+    pageDimensions: [{ width: defaultW, height: defaultH }],
     styleSettings: {
       font: "Inter",
       fontSize: "md",
@@ -812,9 +861,9 @@ export function createNewBlankDocument(
       themeId: "classic-navy",
       charsPerPage: 20000,
       isVisualMode,
-      visualWidth: visualWidth || 1080,
-      visualHeight: visualHeight || 1080,
-      visualFormat: visualFormat || "custom",
+      visualWidth: defaultW,
+      visualHeight: defaultH,
+      visualFormat: defaultFormat,
       visualBackgroundColor: "#ffffff",
     },
     signatures: [],
@@ -919,7 +968,7 @@ export function paginateHtml(html: string, options?: any, maxCharsPerPage?: numb
   document.body.appendChild(mockPage);
 
   const parserDiv = document.createElement("div");
-  parserDiv.innerHTML = cleanedHtml;
+  parserDiv.innerHTML = sanitizeRichHtml(cleanedHtml);
   
   // Merge previously split nodes ONLY if separated by a page-boundary
   let changed = true;
@@ -955,9 +1004,27 @@ export function paginateHtml(html: string, options?: any, maxCharsPerPage?: numb
     }
   }
 
-  // Clean up remaining page boundaries
+  // Preserve explicit .page-boundary separators between distinct pages:
+  // If any .page-boundary remains (meaning the adjacent nodes were NOT a split paragraph),
+  // paginate each page segment independently so separate pages are never merged together.
   const boundaries = Array.from(parserDiv.querySelectorAll('.page-boundary'));
-  boundaries.forEach(b => b.parentNode?.removeChild(b));
+  if (boundaries.length > 0) {
+    if (mockPage.parentNode) {
+      mockPage.parentNode.removeChild(mockPage);
+    }
+    const mergedHtml = parserDiv.innerHTML;
+    const segments = mergedHtml.split(/<div\s+class="page-boundary">\s*<\/div>|<br\s+class="page-boundary"\s*\/?>/i);
+    if (segments.length > 1) {
+      const resultPages: string[] = [];
+      for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+        const seg = segments[sIdx];
+        const segOptions = sIdx === 0 ? options : { ...options, firstPageHeight: options?.otherPageHeight };
+        const paginatedSeg = paginateHtml(seg || "<p><br/></p>", segOptions, maxCharsPerPage);
+        resultPages.push(...paginatedSeg);
+      }
+      return resultPages;
+    }
+  }
 
   const rawPages: string[] = [];
   let currentPageDiv = document.createElement("div");
@@ -1205,7 +1272,18 @@ export function smartRepaginate(pagesHtml: string[], styleSettings?: any, maxCha
 
 export const cleanAndEnforceHtmlStyles = (html: string): string => {
   if (!html) return "";
-  if (html.includes('data-cover-page="true"') || html.includes('cover-page-wrapper') || html.includes('light-cover')) {
+  const rawText = html.replace(/<[^>]*>/g, '').trim();
+  if (rawText === '[""]' || rawText === "['']" || rawText === '[]' || rawText === '""' || rawText === '["[\\"\\"]"]') {
+    return "";
+  }
+  if (
+    html.includes('data-cover-page="true"') ||
+    html.includes('cover-page-wrapper') ||
+    html.includes('light-cover') ||
+    html.includes('data-simplify-template="true"') ||
+    html.includes('data-tpl-layer=') ||
+    html.includes('data-tpl-root=')
+  ) {
     return cleanPrintedPageNumbers(html);
   }
   let cleanHtml = cleanPrintedPageNumbers(html);
@@ -1366,7 +1444,9 @@ export function cleanPastedHtml(rawHtml: string, rawText: string): string {
       .filter(b => b.length > 0)
       .map(b => {
         const lines = b.split(/\r?\n/).map(l => l.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
-        return `<p>${lines.join("<br/>")}</p>`;
+        // Replace tabs with a special delimiter we can parse later during excel export
+        const processedLines = lines.map(l => l.replace(/&nbsp;/g, " ").replace(/\t/g, "||TAB||"));
+        return `<p>${processedLines.join("<br/>")}</p>`;
       });
 
     return htmlBlocks.join("");

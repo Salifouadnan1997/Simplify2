@@ -1,12 +1,12 @@
+import { handleMonetizationError } from '../utils/errorHandler';
 import React, { useState } from "react";
-import html2pdf from "html2pdf.js";
-import { jsPDF } from "jspdf";
-import html2canvas from "html2canvas";
 import { safeHtml2Canvas, safeSavePdf, safeDownloadBlob } from "../utils/pdfSanitizer";
 import { useTranslation } from "react-i18next";
 import { SmartDocument, DocumentStyleSettings } from "../types";
 import { DOCUMENT_THEMES, getFontSizePixels, getFontCssStack } from "../utils";
-import { renderElementsForPDF } from "./DocumentEditor";
+import { renderElementsForPDF } from "../utils/renderElements";
+import { requestExportAuthorization, buildEnhancedDocx } from "../utils/exportEngine";
+import { sanitizeRichHtml } from "../lib/sanitizeHtml";
 import { 
   Sliders, Type, Download, Printer, Save, FileText, Check, AlertCircle,
   Bold, Italic, Underline, AlignLeft, AlignCenter, AlignRight, AlignJustify,
@@ -166,15 +166,26 @@ export default function FormattingPanel({
   };
 
   // Download plain text (.txt)
-  const downloadTXT = () => {
-    const element = window.document.createElement("a");
-    const file = new Blob([`${doc.title}\n\n${doc.content}`], { type: "text/plain;charset=utf-8" });
-    element.href = URL.createObjectURL(file);
-    element.download = `${doc.title.replace(/\s+/g, "_")}.txt`;
-    window.document.body.appendChild(element);
-    element.click();
-    window.document.body.removeChild(element);
-    triggerDownloadFeedback("TXT");
+  const downloadTXT = async () => {
+    try {
+      setDownloadMsg("Vérification du quota...");
+      const auth = await requestExportAuthorization(doc.id, 'txt');
+      if (!auth.success) {
+        handleMonetizationError(auth); setDownloadMsg("");
+        return;
+      }
+      const element = window.document.createElement("a");
+      const file = new Blob([`${doc.title}\n\n${doc.content}`], { type: "text/plain;charset=utf-8" });
+      element.href = URL.createObjectURL(file);
+      element.download = `${doc.title.replace(/\s+/g, "_")}.txt`;
+      window.document.body.appendChild(element);
+      element.click();
+      window.document.body.removeChild(element);
+      triggerDownloadFeedback("TXT");
+    } catch (e) {
+      console.error(e);
+      setDownloadMsg("Erreur lors du téléchargement TXT.");
+    }
   };
 
     // Helper to generate the full styled HTML for export and print
@@ -201,7 +212,7 @@ export default function FormattingPanel({
     let pagesBodyHtml = "";
     pagesList.forEach((pageContent, idx) => {
       // Filter signatures belonging strictly to this page
-      const pageSigs = doc.signatures.filter((s) => s.pageIndex === idx);
+      const pageSigs = (doc.signatures || []).filter((s) => s.pageIndex === idx);
       const sigsHtml = pageSigs
         .map((sig) => {
           return `<div class="signature-stamp" style="position: absolute; left: ${sig.x}%; top: ${sig.y}%; width: ${sig.width}px; height: ${sig.height}px; z-index: 20;">
@@ -294,17 +305,28 @@ export default function FormattingPanel({
 </html>`;
   };
 
-    const downloadHTML = () => {
-    const element = window.document.createElement("a");
-    const htmlContent = generateFullHTML();
+    const downloadHTML = async () => {
+    try {
+      setDownloadMsg("Vérification du quota...");
+      const auth = await requestExportAuthorization(doc.id, 'html');
+      if (!auth.success) {
+        handleMonetizationError(auth); setDownloadMsg("");
+        return;
+      }
+      const element = window.document.createElement("a");
+      const htmlContent = generateFullHTML();
 
-    const file = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
-    element.href = URL.createObjectURL(file);
-    element.download = `${doc.title.replace(/\s+/g, "_")}.html`;
-    window.document.body.appendChild(element);
-    element.click();
-    window.document.body.removeChild(element);
-    triggerDownloadFeedback("HTML");
+      const file = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
+      element.href = URL.createObjectURL(file);
+      element.download = `${doc.title.replace(/\s+/g, "_")}.html`;
+      window.document.body.appendChild(element);
+      element.click();
+      window.document.body.removeChild(element);
+      triggerDownloadFeedback("HTML");
+    } catch (e) {
+      console.error(e);
+      setDownloadMsg("Erreur lors du téléchargement HTML.");
+    }
   };
 
   const triggerDownloadFeedback = (format: string) => {
@@ -314,24 +336,23 @@ export default function FormattingPanel({
 
   const downloadWord = async () => {
     try {
+      setDownloadMsg("Vérification du quota...");
+      const auth = await requestExportAuthorization(doc.id, 'docx');
+      if (!auth.success) {
+        handleMonetizationError(auth); setDownloadMsg("");
+        return;
+      }
       setDownloadMsg("Génération du DOCX en cours...");
-      const res = await fetch("/api/format/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: `# ${doc.title}\n\n${doc.content}`,
-          format: "docx",
-          size: style.fontSize,
-          style: style.themeId
-        })
-      });
-      if (!res.ok) throw new Error("Erreur de génération DOCX");
-      const data = await res.json();
-      
-      const link = document.createElement('a');
-      link.href = `data:${data.mimeType};base64,${data.fileData}`;
-      link.download = data.fileName || `${doc.title.replace(/\s+/g, "_")}.docx`;
-      link.click();
+      const blob = await buildEnhancedDocx(doc.title || "document", [generateFullHTML()], auth.hasWatermark);
+      const fileName = `${doc.title.replace(/\s+/g, "_")}.docx`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
       
       triggerDownloadFeedback("DOCX");
     } catch(err) {
@@ -341,42 +362,28 @@ export default function FormattingPanel({
   };
 
   const downloadPDFBackend = async () => {
-    try {
-      setDownloadMsg("Génération du PDF en cours...");
-      const res = await fetch("/api/format/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: `# ${doc.title}\n\n${doc.content}`,
-          format: "pdf",
-          size: style.fontSize,
-          style: style.themeId
-        })
-      });
-      if (!res.ok) throw new Error("Erreur de génération PDF");
-      const data = await res.json();
-      
-      safeDownloadBlob(`data:${data.mimeType};base64,${data.fileData}`, data.fileName || `${doc.title.replace(/\s+/g, "_")}.pdf`);
-      
-      triggerDownloadFeedback("PDF");
-    } catch(err) {
-      console.error(err);
-      setDownloadMsg("Erreur lors de la génération PDF.");
-    }
+    await handlePrintPDF();
   };
 
   // Professional Print to PDF (Client-side)
-  const handlePrintPDF = () => {
+  const handlePrintPDF = async () => {
+    setDownloadMsg("Vérification du quota...");
+    const auth = await requestExportAuthorization(doc.id, 'pdf');
+    if (!auth.success) {
+      handleMonetizationError(auth); setDownloadMsg("");
+      return;
+    }
     setDownloadMsg("Génération du PDF en cours...");
     const baseHtml = generateFullHTML();
     
     const parser = new DOMParser();
     const docParsed = parser.parseFromString(baseHtml, 'text/html');
     const container = document.createElement("div");
-    container.innerHTML = docParsed.body.innerHTML;
+    container.innerHTML = sanitizeRichHtml(docParsed.body.innerHTML);
 
     // Render page by page sequentially using jsPDF and html2canvas
     const pages = container.querySelectorAll(".paper");
+    const { jsPDF } = await import("jspdf");
     const pdf = new jsPDF({
       orientation: "portrait",
       unit: "mm",
@@ -404,7 +411,7 @@ export default function FormattingPanel({
 
     // Clone styles and custom fonts ONCE
     const styleTag = document.createElement("style");
-    styleTag.innerHTML = docParsed.querySelector("style")?.innerHTML || "";
+    styleTag.textContent = docParsed.querySelector("style")?.textContent || "";
     tempWrapper.appendChild(styleTag);
 
     const fontLink = document.createElement("link");
@@ -501,14 +508,14 @@ export default function FormattingPanel({
       <div>
         <h3 className="text-sm font-bold text-slate-950 uppercase tracking-tight flex items-center">
           <Sliders className="mr-2 text-blue-600 animate-pulse" size={16} />
-          Personnalisation Canva Pro
+          Personnalisation du Document
         </h3>
         <p className="text-[10px] text-slate-500 mt-1 uppercase tracking-wide">
           Personnalisez la typographie, le format, la transparence, l'animation et l'alignement précis de votre document.
         </p>
       </div>
 
-      {/* Segmented Canva Tab Selector */}
+      {/* Segmented Tab Selector */}
       <div className="flex border-b border-slate-200 bg-slate-50 rounded-lg p-1">
         <button
           onClick={() => setActiveSubTab("police")}

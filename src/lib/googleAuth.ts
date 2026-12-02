@@ -1,4 +1,4 @@
-import { signInWithPopup, GoogleAuthProvider, User } from 'firebase/auth';
+import { signInWithPopup, GoogleAuthProvider, User } from '@firebase/auth';
 import { auth, googleAuthProvider as provider } from './firebase';
 
 provider.addScope('https://www.googleapis.com/auth/drive.file');
@@ -20,6 +20,16 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (error: any) {
     console.error('Sign in error:', error);
+    if (
+      error?.code === 'auth/network-request-failed' || 
+      error?.code === 'auth/popup-blocked' || 
+      error?.code === 'auth/unauthorized-domain' || 
+      error?.code === 'auth/cancelled-popup-request' ||
+      error?.code === 'auth/popup-closed-by-user'
+    ) {
+      console.warn('Google sign-in popup or network issue in iframe preview:', error?.code);
+      return null;
+    }
     throw error;
   } finally {
     isSigningIn = false;

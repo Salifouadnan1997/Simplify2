@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { SmartDocument } from '../types';
+import type { SmartDocument } from '../types.ts';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DOCUMENTS_FILE = path.join(DATA_DIR, 'cloud_documents.json');
@@ -117,8 +117,9 @@ export const cloudDocumentStore = {
     return doc || null;
   },
 
-  upsertDocument(user: any, docInput: Partial<SmartDocument> & { id?: string }): SmartDocument {
+  upsertDocument(user: any, docInput: Partial<SmartDocument> & { id?: string }, maxDocs: number = -1): SmartDocument {
     const userId = normalizeUserId(user);
+    const currentCount = memoryDocuments.filter(d => d.user_id === userId).length;
     const docId = docInput.id || ("doc_" + Math.random().toString(36).substr(2, 9) + Date.now().toString(36));
     const now = new Date().toISOString();
 
@@ -149,6 +150,7 @@ export const cloudDocumentStore = {
       saveToDisk();
       return updated;
     } else {
+      if (maxDocs !== -1 && currentCount >= maxDocs) throw new Error("Document limit reached");
       const newDoc: StoredDocument = {
         id: docId,
         user_id: userId,
@@ -192,7 +194,7 @@ export const cloudDocumentStore = {
     return deleted;
   },
 
-  syncUserDocuments(user: any, localDocuments: SmartDocument[]): { documents: SmartDocument[]; migratedCount: number } {
+  syncUserDocuments(user: any, localDocuments: SmartDocument[], maxDocs: number = -1): { documents: SmartDocument[]; migratedCount: number } {
     const userId = normalizeUserId(user);
     let migratedCount = 0;
 
@@ -203,6 +205,8 @@ export const cloudDocumentStore = {
         const existingIdx = memoryDocuments.findIndex(d => d.id === locDoc.id && d.user_id === userId);
 
         if (existingIdx === -1) {
+          const currentCount = memoryDocuments.filter(d => d.user_id === userId).length;
+          if (maxDocs !== -1 && currentCount >= maxDocs) continue; // Skip creating new ones if limit reached
           const newCloudDoc: StoredDocument = {
             ...locDoc,
             id: locDoc.id,
@@ -260,6 +264,42 @@ export const cloudAiProjectStore = {
     return memoryAiProjects.filter(p => p.user_id === userId).sort((a, b) => b.updatedAt - a.updatedAt);
   },
 
+  async syncUserProjectsAsync(user: any, localProjects: any[]): Promise<StoredAiProject[]> {
+    const userId = normalizeUserId(user);
+    if (!userId || userId === 'anonymous' || userId === 'guest') return [];
+
+    // Hydrate from PostgreSQL app_settings if memory cache has nothing for this user
+    try {
+      const { pool } = await import('../db/index.ts');
+      const settingKey = `ai_projects_${userId}`;
+      const dbRes = await pool.query(`SELECT value FROM app_settings WHERE key = $1 LIMIT 1`, [settingKey]);
+      const dbVal = dbRes.rows?.[0]?.value;
+      const dbProjects: StoredAiProject[] = Array.isArray(dbVal) ? dbVal : (Array.isArray(dbVal?.projects) ? dbVal.projects : []);
+      if (dbProjects.length > 0) {
+        this.syncUserProjects(user, dbProjects);
+      }
+    } catch (e) {
+      // ignore DB hydration fallback
+    }
+
+    const merged = this.syncUserProjects(user, localProjects);
+
+    try {
+      const { pool } = await import('../db/index.ts');
+      const settingKey = `ai_projects_${userId}`;
+      await pool.query(
+        `INSERT INTO app_settings (key, value, updated_at)
+         VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+        [settingKey, JSON.stringify({ projects: merged, updatedAt: Date.now() })]
+      );
+    } catch (e) {
+      // ignore non-fatal DB persist error
+    }
+
+    return merged;
+  },
+
   syncUserProjects(user: any, localProjects: any[]): StoredAiProject[] {
     const userId = normalizeUserId(user);
     let updatedCount = 0;
@@ -298,5 +338,97 @@ export const cloudAiProjectStore = {
     }
 
     return this.getProjectsForUser(userId);
+  }
+};
+
+const WORKSPACES_FILE = path.join(DATA_DIR, 'cloud_workspaces.json');
+let memoryWorkspaces: Record<string, any> = {};
+
+function loadWorkspacesFromDisk(): Record<string, any> {
+  try {
+    if (fs.existsSync(WORKSPACES_FILE)) {
+      const raw = fs.readFileSync(WORKSPACES_FILE, 'utf-8');
+      return JSON.parse(raw) || {};
+    }
+  } catch (e) {
+    console.warn("Error reading cloud workspaces from disk:", e);
+  }
+  return {};
+}
+
+function saveWorkspacesToDisk(): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(WORKSPACES_FILE, JSON.stringify(memoryWorkspaces, null, 2), 'utf-8');
+  } catch (e) {
+    console.warn("Error saving cloud workspaces to disk:", e);
+  }
+}
+
+memoryWorkspaces = loadWorkspacesFromDisk();
+
+export const cloudUserWorkspaceStore = {
+  getWorkspaceForUser(user: any): any | null {
+    const userId = normalizeUserId(user);
+    return memoryWorkspaces[userId] || null;
+  },
+
+  async getWorkspaceForUserAsync(user: any): Promise<any | null> {
+    const userId = normalizeUserId(user);
+    if (!userId || userId === 'guest' || userId === 'anonymous') return null;
+    const memWs = memoryWorkspaces[userId] || null;
+    try {
+      const { pool } = await import('../db/index.ts');
+      const settingKey = `workspace_${userId}`;
+      const res = await pool.query(`SELECT value FROM app_settings WHERE key = $1 LIMIT 1`, [settingKey]);
+      const dbWs = res.rows?.[0]?.value || null;
+      if (dbWs && typeof dbWs === 'object') {
+        const memTime = Number(memWs?.updatedAt || 0);
+        const dbTime = Number(dbWs?.updatedAt || 0);
+        if (!memWs || dbTime >= memTime) {
+          memoryWorkspaces[userId] = dbWs;
+          return dbWs;
+        }
+      }
+    } catch {}
+    return memWs;
+  },
+
+  saveWorkspaceForUser(user: any, workspaceData: any): any {
+    const userId = normalizeUserId(user);
+    if (!userId || userId === 'guest') return null;
+    const existing = memoryWorkspaces[userId] || {};
+    const incomingTime = Number(workspaceData?.updatedAt || 0);
+    const existingTime = Number(existing?.updatedAt || 0);
+    const updated = incomingTime && incomingTime < existingTime
+      ? existing
+      : {
+          ...existing,
+          ...workspaceData,
+          user_id: userId,
+          updatedAt: incomingTime || Date.now()
+        };
+    memoryWorkspaces[userId] = updated;
+    saveWorkspacesToDisk();
+    return updated;
+  },
+
+  async saveWorkspaceForUserAsync(user: any, workspaceData: any): Promise<any> {
+    const updated = this.saveWorkspaceForUser(user, workspaceData);
+    const userId = normalizeUserId(user);
+    if (!updated || !userId || userId === 'guest' || userId === 'anonymous') return updated;
+    try {
+      const { pool } = await import('../db/index.ts');
+      const settingKey = `workspace_${userId}`;
+      await pool.query(
+        `INSERT INTO app_settings (key, value, updated_at)
+         VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+        [settingKey, JSON.stringify(updated)]
+      );
+    } catch {}
+    return updated;
   }
 };

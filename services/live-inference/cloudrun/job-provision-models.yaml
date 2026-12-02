@@ -1,0 +1,75 @@
+# Cloud Run Job Specification — One-Shot Model Provisioner & SHA-256 Manifest Generator [STAGING]
+# Executes ONCE to download & convert the 4 approved Phase 1 models into the staging GCS buckets:
+#   1. whisper-ct2-small (Systran/faster-whisper-small, MIT, ~250 MB)
+#   2. m2m100-418m-ct2 (facebook/m2m100_418M converted to CTranslate2 INT8, MIT, ~480 MB)
+#   3. piper-fr-mls-isolated (rhasspy/piper-voices fr_FR-mls-medium, CC-BY-4.0, ~63 MB)
+#   4. piper-en-libritts-isolated (rhasspy/piper-voices en_US-libritts-high, CC-BY-4.0, ~78 MB)
+# Memory Sizing Rationale (Cloud Run Gen2 shares container memory with /tmp tmpfs):
+#   - Temporary HF download in /tmp/simplify-live-provision: ~1.95 GiB
+#   - Temporary CT2 INT8 output in /tmp/simplify-live-provision: ~0.50 GiB
+#   - Converter process RSS (PyTorch CPU + CTranslate2 quantizer): ~3.20 GiB
+#   - Peak total (RSS + /tmp): ~5.65 GiB -> 12Gi allocation provides >6 GiB safety margin.
+apiVersion: run.googleapis.com/v1
+kind: Job
+metadata:
+  name: simplify-live-provisioner-staging
+  annotations:
+    run.googleapis.com/launch-stage: GA
+spec:
+  template:
+    metadata:
+      annotations:
+        run.googleapis.com/execution-environment: gen2
+    spec:
+      parallelism: 1
+      taskCount: 1
+      template:
+        spec:
+          maxRetries: 0
+          timeoutSeconds: 1800
+          serviceAccountName: simplify-live-provisioner-sa@STAGING_PROJECT_ID.iam.gserviceaccount.com
+          volumes:
+            - name: gcs-models-rw
+              csi:
+                driver: gcsfuse.run.googleapis.com
+                readOnly: false
+                volumeAttributes:
+                  bucketName: STAGING_PROJECT_ID-simplify-live-models-staging
+            - name: gcs-tts-models-rw
+              csi:
+                driver: gcsfuse.run.googleapis.com
+                readOnly: false
+                volumeAttributes:
+                  bucketName: STAGING_PROJECT_ID-simplify-live-tts-staging
+          containers:
+            - image: europe-west1-docker.pkg.dev/STAGING_PROJECT_ID/simplify-live-staging/simplify-live-provisioner:staging
+              args:
+                - "--core-dir"
+                - "/models"
+                - "--tts-dir"
+                - "/tts-models"
+                - "--components"
+                - "whisper-ct2-small"
+                - "m2m100-418m-ct2"
+                - "piper-fr-mls-isolated"
+                - "piper-en-libritts-isolated"
+              resources:
+                limits:
+                  cpu: "4000m"
+                  memory: "12Gi"
+              env:
+                - name: SIMPLIFY_LIVE_MODEL_CACHE
+                  value: "/models"
+                - name: SIMPLIFY_LIVE_TTS_CACHE
+                  value: "/tts-models"
+                - name: SIMPLIFY_LIVE_PROVISION_TMPDIR
+                  value: "/tmp/simplify-live-provision"
+                - name: SIMPLIFY_LIVE_REQUIRE_VERIFY_SHA256
+                  value: "true"
+              volumeMounts:
+                - name: gcs-models-rw
+                  mountPath: /models
+                  readOnly: false
+                - name: gcs-tts-models-rw
+                  mountPath: /tts-models
+                  readOnly: false

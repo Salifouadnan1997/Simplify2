@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Upload, FileSpreadsheet, Trash2, Check, X, RotateCcw, Download, Sparkles, Filter, Settings, FileDown, AlignLeft, AlertCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { compressAnyImportedAssetInBackground } from '../utils/documentCompressionEngine';
 
 export default function ExcelAssistantPanel() {
   const { t } = useTranslation();
@@ -13,13 +14,16 @@ export default function ExcelAssistantPanel() {
   const [isUploading, setIsUploading] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setErrorMessage(null);
     setIsUploading(true);
+    compressAnyImportedAssetInBackground(file, 'excel_assistant').catch(() => {});
     const formData = new FormData();
     formData.append('file', file);
 
@@ -28,18 +32,20 @@ export default function ExcelAssistantPanel() {
             method: 'POST',
             body: formData
         });
-        const json = await res.json();
-        if (json.fileId) {
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json.fileId) {
             setFileId(json.fileId);
             setFilename(json.filename);
             setColumns(json.columns);
             fetchData(json.fileId);
             runAnalysis(json.fileId);
+        } else if (res.status === 401) {
+            setErrorMessage('Veuillez vous connecter pour importer et traiter un fichier Excel.');
         } else {
-            alert(json.error || 'Erreur lors du téléchargement');
+            setErrorMessage(json.error || 'Erreur lors du téléchargement');
         }
     } catch (e: any) {
-        alert(e.message);
+        setErrorMessage(e.message || 'Erreur réseau lors du téléchargement');
     } finally {
         setIsUploading(false);
         if (fileInputRef.current) fileInputRef.current.value = '';
@@ -53,8 +59,12 @@ export default function ExcelAssistantPanel() {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ fileId: id })
           });
-          const json = await res.json();
-          if (json.data) setData(json.data);
+          const json = await res.json().catch(() => ({}));
+          if (res.ok && json.data) {
+              setData(json.data);
+          } else if (res.status === 401 || res.status === 403) {
+              setErrorMessage(json.error || 'Accès refusé à cette session Excel.');
+          }
       } catch (e) {
           console.error(e);
       }
@@ -68,8 +78,12 @@ export default function ExcelAssistantPanel() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ fileId: id })
         });
-        const json = await res.json();
-        setAnalysis(json);
+        const json = await res.json().catch(() => ({}));
+        if (res.ok) {
+            setAnalysis(json);
+        } else if (res.status === 401 || res.status === 403 || res.status === 429) {
+            setErrorMessage(json.error || 'Impossible d’analyser ce fichier.');
+        }
       } catch (e) {
           console.error(e);
       } finally {
@@ -79,6 +93,7 @@ export default function ExcelAssistantPanel() {
 
   const applyAction = async (action: string, params: any = {}) => {
       if (!fileId) return;
+      setErrorMessage(null);
       setIsProcessing(true);
       try {
         const res = await fetch('/api/excel/apply-action', {
@@ -86,15 +101,15 @@ export default function ExcelAssistantPanel() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ fileId, action, params })
         });
-        const json = await res.json();
-        if (json.success) {
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json.success) {
             setData(json.data);
             runAnalysis(fileId);
         } else {
-            alert(json.error || 'Erreur lors de l\'action');
+            setErrorMessage(json.error || "Erreur lors de l'action");
         }
       } catch (e: any) {
-          alert(e.message);
+          setErrorMessage(e.message || "Erreur réseau lors de l'action");
       } finally {
           setIsProcessing(false);
       }
@@ -102,6 +117,7 @@ export default function ExcelAssistantPanel() {
 
   const handleUndo = async () => {
       if (!fileId) return;
+      setErrorMessage(null);
       setIsProcessing(true);
       try {
         const res = await fetch('/api/excel/undo', {
@@ -109,15 +125,15 @@ export default function ExcelAssistantPanel() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ fileId })
         });
-        const json = await res.json();
-        if (json.success) {
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json.success) {
             setData(json.data);
             runAnalysis(fileId);
         } else {
-            alert(json.message || 'Rien à annuler');
+            setErrorMessage(json.error || json.message || 'Rien à annuler');
         }
       } catch (e: any) {
-          alert(e.message);
+          setErrorMessage(e.message || "Erreur lors de l'annulation");
       } finally {
           setIsProcessing(false);
       }
@@ -125,13 +141,17 @@ export default function ExcelAssistantPanel() {
 
   const handleExport = async (format: 'xlsx' | 'csv') => {
       if (!fileId) return;
+      setErrorMessage(null);
       try {
           const res = await fetch('/api/excel/export', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ fileId, format })
           });
-          if (!res.ok) throw new Error('Erreur export');
+          if (!res.ok) {
+              const errJson = await res.json().catch(() => ({}));
+              throw new Error(errJson.error || 'Erreur export');
+          }
           const blob = await res.blob();
           const url = window.URL.createObjectURL(blob);
           const a = document.createElement('a');
@@ -146,7 +166,7 @@ export default function ExcelAssistantPanel() {
             window.URL.revokeObjectURL(url);
           }, 10000);
       } catch (e: any) {
-          alert(e.message);
+          setErrorMessage(e.message || "Erreur lors de l'exportation");
       }
   };
 
@@ -154,6 +174,21 @@ export default function ExcelAssistantPanel() {
       return (
           <div className="h-full flex flex-col items-center justify-center bg-slate-50 p-6">
               <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-100 p-8 text-center space-y-6">
+                  {errorMessage && (
+                      <div
+                          role="alert"
+                          className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800 flex items-center justify-between gap-2 text-left"
+                      >
+                          <span>⚠️ {errorMessage}</span>
+                          <button
+                              type="button"
+                              onClick={() => setErrorMessage(null)}
+                              className="font-bold text-rose-700 hover:text-rose-950 shrink-0 cursor-pointer"
+                          >
+                              ✕
+                          </button>
+                      </div>
+                  )}
                   <div className="w-16 h-16 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
                       <FileSpreadsheet size={32} />
                   </div>
@@ -196,6 +231,21 @@ export default function ExcelAssistantPanel() {
 
   return (
       <div className="min-h-[800px] flex flex-col bg-slate-50 overflow-hidden border border-slate-200 rounded-xl">
+          {errorMessage && (
+              <div
+                  role="alert"
+                  className="mx-4 mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800 flex items-center justify-between gap-2"
+              >
+                  <span>⚠️ {errorMessage}</span>
+                  <button
+                      type="button"
+                      onClick={() => setErrorMessage(null)}
+                      className="font-bold text-rose-700 hover:text-rose-950 shrink-0 cursor-pointer"
+                  >
+                      ✕
+                  </button>
+              </div>
+          )}
           {/* ACTION SIDEBAR */}
           <div className="w-full bg-white border-b border-slate-200 flex flex-col shrink-0">
               <div className="p-4 border-b border-slate-100 bg-slate-50/50">

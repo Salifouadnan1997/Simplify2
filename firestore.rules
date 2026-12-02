@@ -1,0 +1,29 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Strict allowlisted non-PII public configuration reads only; zero client writes and zero list queries.
+    match /app_settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId in [
+        'global_ad_config',
+        'system_ai_engine_mode',
+        'organization_verification_documents_config'
+      ];
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // Live sessions are served strictly through authenticated backend APIs and Socket.IO.
+    match /live_sessions/{sessionId} {
+      allow read, write: if false;
+    }
+  }
+}

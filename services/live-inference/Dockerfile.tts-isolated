@@ -1,0 +1,46 @@
+FROM python:3.11-slim
+
+ARG ENABLE_CHATTERBOX_GPU=false
+ARG ENABLE_PIPER_TTS=true
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=8101 \
+    SIMPLIFY_LIVE_TTS_CACHE=/tts-models \
+    SIMPLIFY_LIVE_MAX_TTS_MODELS=2 \
+    SIMPLIFY_LIVE_REQUIRE_INTERNAL_SECRET=true \
+    SIMPLIFY_LIVE_REQUIRE_VERIFY_SHA256=true \
+    SIMPLIFY_LIVE_ENABLE_PIPER=${ENABLE_PIPER_TTS} \
+    ENABLE_CHATTERBOX_GPU=${ENABLE_CHATTERBOX_GPU}
+
+WORKDIR /app
+
+# espeak-ng (GPL-3.0) is intentionally isolated inside this standalone TTS HTTP container only
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libsndfile1 \
+    espeak-ng \
+    curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system simplify \
+    && useradd --system --gid simplify --create-home simplify
+
+COPY requirements.tts-isolated.txt /app/requirements.tts-isolated.txt
+COPY app/__init__.py /app/app/__init__.py
+COPY app/registry.py /app/app/registry.py
+COPY app/security.py /app/app/security.py
+COPY tts_worker /app/tts_worker
+
+RUN pip install --no-cache-dir -r /app/requirements.tts-isolated.txt \
+    && if [ "$ENABLE_PIPER_TTS" = "true" ]; then pip install --no-cache-dir piper-tts==1.2.0; fi \
+    && if [ "$ENABLE_CHATTERBOX_GPU" = "true" ]; then pip install --no-cache-dir chatterbox-tts>=0.1.7; fi \
+    && mkdir -p /tts-models \
+    && chown -R simplify:simplify /app /tts-models
+
+USER simplify
+
+EXPOSE 8101
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD curl -fsS "http://127.0.0.1:${PORT:-8101}/health" || exit 1
+
+CMD ["sh", "-c", "uvicorn tts_worker.main:app --host 0.0.0.0 --port ${PORT:-8101} --workers 1"]

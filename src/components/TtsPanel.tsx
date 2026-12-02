@@ -5,6 +5,8 @@ import {
   Star, MessageSquare, ThumbsUp, Send, User, ChevronDown
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { compressAnyImportedAssetInBackground, compressBlobSilently } from "../utils/documentCompressionEngine";
+import { sanitizeRichHtml } from "../lib/sanitizeHtml";
 
 interface TtsPanelProps {
   documentContent: string;
@@ -772,7 +774,7 @@ export default function TtsPanel({ documentContent }: TtsPanelProps) {
       
       // Clean up HTML tags if any
       const tempDiv = document.createElement("div");
-      tempDiv.innerHTML = rawText;
+      tempDiv.innerHTML = sanitizeRichHtml(rawText);
       const cleanText = tempDiv.textContent || tempDiv.innerText || "";
       
       if (sourceMode === "doc") {
@@ -1102,6 +1104,7 @@ export default function TtsPanel({ documentContent }: TtsPanelProps) {
     }
     
     setMicError(null);
+    compressAnyImportedAssetInBackground(file, "tts_voice_clone").catch(() => {});
     setAudioBlob(file);
     const url = URL.createObjectURL(file);
     setAudioUrl(url);
@@ -1342,8 +1345,18 @@ export default function TtsPanel({ documentContent }: TtsPanelProps) {
       });
       clearTimeout(timeoutId);
       
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 501 || data?.code === 'TTS_AI_NOT_ENABLED' || data?.fallbackBrowser) {
+        setApiError("🔊 Synthèse vocale locale navigateur activée automatiquement (gratuite, 0 crédit).");
+        playVocalPulseSimulation(textToSynthesize, selectedVoiceId);
+        return;
+      }
+      if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+      if (!data.audio) {
+        setApiError("🔊 Synthèse vocale locale navigateur activée automatiquement (gratuite, 0 crédit).");
+        playVocalPulseSimulation(textToSynthesize, selectedVoiceId);
+        return;
+      }
 
       // Store base64 audio for download
       setLastSynthesizedAudio(data.audio);
@@ -1431,28 +1444,31 @@ export default function TtsPanel({ documentContent }: TtsPanelProps) {
     }
   };
 
-  // Generate simulated downloadable file or download the Gemini generated one
-  const handleDownloadAudio = () => {
+  // Generate downloadable file with silent background audio compression (WAV -> crisp MP3)
+  const handleDownloadAudio = async () => {
     if (!lastSynthesizedAudio) {
       console.warn("Veuillez d'abord générer un audio (Lancer la Lecture) avant de télécharger.");
       return;
     }
 
-    // `lastSynthesizedAudio` is a base64 encoded WAV file returned directly from Gemini.
     const binaryStr = atob(lastSynthesizedAudio);
-    
     const bytes = new Uint8Array(binaryStr.length);
     for (let i = 0; i < binaryStr.length; i++) {
-        bytes[i] = binaryStr.charCodeAt(i);
+      bytes[i] = binaryStr.charCodeAt(i);
     }
-    
-    const blob = new Blob([bytes], { type: "audio/wav" });
-    const url = URL.createObjectURL(blob);
-    
+
+    const rawBlob = new Blob([bytes], { type: "audio/wav" });
+    const voice = voices.find(v => v.id === selectedVoiceId);
+    const rawFilename = `synthese_${voice?.name || "voix"}.wav`;
+    const optimized = await compressBlobSilently(rawBlob, rawFilename).catch(() => ({
+      blob: rawBlob,
+      filename: rawFilename,
+    }));
+
+    const url = URL.createObjectURL(optimized.blob);
     const a = document.createElement("a");
     a.href = url;
-    const voice = voices.find(v => v.id === selectedVoiceId);
-    a.download = `synthese_${voice?.name || "voix"}.wav`;
+    a.download = optimized.filename;
     a.target = "_blank";
     a.rel = "noopener noreferrer";
     document.body.appendChild(a);

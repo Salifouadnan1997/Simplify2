@@ -1,5 +1,8 @@
 import React, { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { Plus, GripVertical, Search, Trash2, CheckCircle2, Blocks } from "lucide-react";
+import { getCategoryLabel } from "../i18n";
+import { USER_SYNC_UPDATED_EVENT, readLocalUserToolState } from "../lib/userSyncService";
 
 export interface Block {
   id: string;
@@ -48,22 +51,56 @@ const DEFAULT_BLOCKS: Block[] = [
 ];
 
 export default function BlocksPanel() {
+  const { t, i18n } = useTranslation();
   const [blocks, setBlocks] = useState<Block[]>(DEFAULT_BLOCKS);
   const [search, setSearch] = useState("");
 
   useEffect(() => {
-    const saved = localStorage.getItem("custom_blocks");
-    if (saved) {
+    const loadBlocks = (customBlocksFromEvent?: any[]) => {
       try {
-        const parsed = JSON.parse(saved);
-        setBlocks([...DEFAULT_BLOCKS, ...parsed]);
+        const list = Array.isArray(customBlocksFromEvent)
+          ? customBlocksFromEvent
+          : readLocalUserToolState().customBlocks;
+        if (Array.isArray(list) && list.length > 0) {
+          setBlocks([...DEFAULT_BLOCKS, ...list]);
+          return;
+        }
+        const saved = localStorage.getItem("custom_blocks");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) {
+            setBlocks([...DEFAULT_BLOCKS, ...parsed]);
+            return;
+          }
+        }
+        setBlocks(DEFAULT_BLOCKS);
       } catch (e) {
         console.error(e);
       }
-    }
+    };
+
+    loadBlocks();
+    const handleSyncUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (detail && Array.isArray(detail.customBlocks)) {
+        loadBlocks(detail.customBlocks);
+      } else {
+        loadBlocks();
+      }
+    };
+    window.addEventListener(USER_SYNC_UPDATED_EVENT, handleSyncUpdated);
+    return () => window.removeEventListener(USER_SYNC_UPDATED_EVENT, handleSyncUpdated);
   }, []);
 
-  const filteredBlocks = blocks.filter(b => b.name.toLowerCase().includes(search.toLowerCase()) || b.category.toLowerCase().includes(search.toLowerCase()));
+  const filteredBlocks = blocks.filter((b) => {
+    const query = search.toLowerCase();
+    const translatedCategory = getCategoryLabel(b.category, t, i18n.language).toLowerCase();
+    return (
+      b.name.toLowerCase().includes(query) ||
+      b.category.toLowerCase().includes(query) ||
+      translatedCategory.includes(query)
+    );
+  });
 
   const handleDragStart = (e: React.DragEvent, content: string) => {
     e.dataTransfer.setData("text/html", content);
@@ -106,7 +143,7 @@ export default function BlocksPanel() {
             </div>
             <div className="flex-1 min-w-0">
               <div className="font-medium text-sm text-slate-800 truncate">{block.name}</div>
-              <div className="text-xs text-slate-500">{block.category}</div>
+              <div className="text-xs text-slate-500">{getCategoryLabel(block.category, t, i18n.language)}</div>
             </div>
           </div>
         ))}

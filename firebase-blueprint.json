@@ -1,0 +1,60 @@
+{
+  "entities": {
+    "AppSettingDocument": {
+      "title": "AppSettingDocument",
+      "description": "Publicly readable non-PII configuration payload synchronized from server PostgreSQL.",
+      "type": "object",
+      "properties": {
+        "jsonPayload": {
+          "type": "string",
+          "description": "Serialized public configuration payload",
+          "maxLength": 750000
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["browser_hybrid", "internal_server", "client_local"],
+          "maxLength": 32
+        },
+        "defaultMode": {
+          "type": "string",
+          "enum": ["browser_hybrid", "internal_server", "client_local"],
+          "maxLength": 32
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        }
+      },
+      "required": ["updatedAt"]
+    },
+    "LiveSessionDocument": {
+      "title": "LiveSessionDocument",
+      "description": "Server-managed live session metadata (client Firestore access disabled).",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 64
+        }
+      },
+      "required": ["sessionId"]
+    }
+  },
+  "firestore": {
+    "/app_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettingDocument" },
+      "description": "Read-only public configuration documents (strict allowlist; PII and writes disabled)."
+    },
+    "/live_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/LiveSessionDocument" },
+      "description": "Locked collection; live sessions run exclusively over authenticated Socket.IO and PostgreSQL."
+    }
+  }
+}

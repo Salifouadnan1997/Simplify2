@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { 
   X, 
   Trash2, 
@@ -35,6 +36,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
   onReplaceFile,
   onClose
 }) => {
+  const { t } = useTranslation();
   const [pageIndex, setPageIndex] = useState<number>(item.pageIndex || 1);
   const [width, setWidth] = useState<number>(item.width !== undefined ? item.width : 80);
   const [height, setHeight] = useState<number>(item.height !== undefined ? item.height : 100);
@@ -93,7 +95,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-white flex items-center space-x-2">
-                <span>Configuration du média</span>
+                <span>{t('mediaSettings.headerTitle')}</span>
                 <span className="text-[10px] font-mono font-bold bg-blue-600/30 text-blue-300 px-2 py-0.5 rounded-md border border-blue-500/30">
                   {item.type.toUpperCase()}
                 </span>
@@ -113,7 +115,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
         <div className="flex-1 overflow-y-auto p-5 space-y-6">
           {/* Realtime Media Preview */}
           <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 flex flex-col items-center justify-center min-h-[160px] relative overflow-hidden">
-            <div className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">Aperçu en direct</div>
+            <div className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-2">{t('mediaSettings.livePreview')}</div>
             <div 
               className="max-w-full overflow-hidden transition-all flex items-center justify-center"
               style={{
@@ -127,7 +129,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
               }}
             >
               {item.type === 'image' && (
-                <img src={item.src} alt="Preview" className="max-h-48 object-contain rounded-inherit" />
+                <img src={item.src} alt={t('mediaSettings.previewAlt')} className="max-h-48 object-contain rounded-inherit" />
               )}
               {item.type === 'video' && (
                 <video 
@@ -152,10 +154,10 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
           {/* Section 1: Page Association */}
           <div className="space-y-2">
             <label className="block text-xs font-bold text-slate-300">
-              📍 Emplacement dans le document
+              {t('mediaSettings.locationLabel')}
             </label>
             <div className="flex items-center space-x-3">
-              <span className="text-xs text-slate-400 font-medium">Attribuer à la :</span>
+              <span className="text-xs text-slate-400 font-medium">{t('mediaSettings.assignTo')}</span>
               <select 
                 value={pageIndex}
                 onChange={(e) => setPageIndex(Number(e.target.value))}
@@ -163,7 +165,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
               >
                 {Array.from({ length: Math.max(1, totalPages) }, (_, i) => i + 1).map((p) => (
                   <option key={p} value={p}>
-                    Page {p} {p === 1 ? '(Couverture)' : ''}
+                    {t('mediaSettings.pageOption', { n: p })} {p === 1 ? t('mediaSettings.pageCoverSuffix') : ''}
                   </option>
                 ))}
               </select>
@@ -173,7 +175,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
           {/* Section 2: Position Alignment Presets */}
           <div className="space-y-2">
             <label className="block text-xs font-bold text-slate-300">
-              🎯 Alignment & Position
+              {t('mediaSettings.alignLabel')}
             </label>
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
               <button
@@ -182,7 +184,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
                 className={`p-2.5 rounded-xl border text-xs font-bold flex flex-col items-center justify-center space-y-1 transition-all ${align === 'top' ? 'bg-blue-600 border-blue-400 text-white shadow-lg' : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-750'}`}
               >
                 <ArrowUp size={14} />
-                <span>Haut</span>
+                <span>{t('mediaSettings.alignTop')}</span>
               </button>
 
               <button
@@ -191,7 +193,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
                 className={`p-2.5 rounded-xl border text-xs font-bold flex flex-col items-center justify-center space-y-1 transition-all ${align === 'center' ? 'bg-blue-600 border-blue-400 text-white shadow-lg' : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-750'}`}
               >
                 <AlignCenter size={14} />
-                <span>Centre</span>
+                <span>{t('mediaSettings.alignCenter')}</span>
               </button>
 
               <button
@@ -200,7 +202,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
                 className={`p-2.5 rounded-xl border text-xs font-bold flex flex-col items-center justify-center space-y-1 transition-all ${align === 'bottom' ? 'bg-blue-600 border-blue-400 text-white shadow-lg' : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-750'}`}
               >
                 <ArrowDown size={14} />
-                <span>Bas</span>
+                <span>{t('mediaSettings.alignBottom')}</span>
               </button>
 
               <button
@@ -209,7 +211,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
                 className={`p-2.5 rounded-xl border text-xs font-bold flex flex-col items-center justify-center space-y-1 transition-all ${align === 'left' ? 'bg-blue-600 border-blue-400 text-white shadow-lg' : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-750'}`}
               >
                 <AlignLeft size={14} />
-                <span>Gauche</span>
+                <span>{t('mediaSettings.alignLeft')}</span>
               </button>
 
               <button
@@ -218,7 +220,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
                 className={`p-2.5 rounded-xl border text-xs font-bold flex flex-col items-center justify-center space-y-1 transition-all ${align === 'center-h' ? 'bg-blue-600 border-blue-400 text-white shadow-lg' : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-750'}`}
               >
                 <Sliders size={14} />
-                <span>Centre H.</span>
+                <span>{t('mediaSettings.alignCenterH')}</span>
               </button>
 
               <button
@@ -227,7 +229,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
                 className={`p-2.5 rounded-xl border text-xs font-bold flex flex-col items-center justify-center space-y-1 transition-all ${align === 'right' ? 'bg-blue-600 border-blue-400 text-white shadow-lg' : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-750'}`}
               >
                 <AlignRight size={14} />
-                <span>Droite</span>
+                <span>{t('mediaSettings.alignRight')}</span>
               </button>
             </div>
           </div>
@@ -236,7 +238,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
           <div className="space-y-3 bg-slate-950/60 p-4 rounded-xl border border-slate-800">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-slate-300">
-                📐 Taille (Largeur: {width}%)
+                {t('mediaSettings.sizeLabel', { width })}
               </label>
               <button
                 type="button"
@@ -244,7 +246,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
                 className={`flex items-center space-x-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${keepAspectRatio ? 'bg-blue-600/20 text-blue-400 border border-blue-500/30' : 'bg-slate-800 text-slate-400 border border-slate-700'}`}
               >
                 {keepAspectRatio ? <Lock size={12} /> : <Unlock size={12} />}
-                <span>{keepAspectRatio ? 'Proportions conservées' : 'Libre'}</span>
+                <span>{keepAspectRatio ? t('mediaSettings.aspectLocked') : t('mediaSettings.aspectFree')}</span>
               </button>
             </div>
 
@@ -261,12 +263,12 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
           {/* Section 4: Image Specific Options */}
           {item.type === 'image' && (
             <div className="space-y-4 bg-slate-950/60 p-4 rounded-xl border border-slate-800">
-              <div className="text-xs font-bold text-slate-300">✨ Style d'Image</div>
+              <div className="text-xs font-bold text-slate-300">{t('mediaSettings.imageStyleHeading')}</div>
               
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Border width */}
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-400 mb-1">Épaisseur bordure ({borderWidth}px)</label>
+                  <label className="block text-[11px] font-bold text-slate-400 mb-1">{t('mediaSettings.borderWidthLabel', { width: borderWidth })}</label>
                   <input
                     type="range"
                     min="0"
@@ -280,7 +282,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
                 {/* Border color */}
                 {borderWidth > 0 && (
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-400 mb-1">Couleur de bordure</label>
+                    <label className="block text-[11px] font-bold text-slate-400 mb-1">{t('mediaSettings.borderColorLabel')}</label>
                     <div className="flex items-center space-x-2 bg-slate-900 p-1.5 rounded-xl border border-slate-700">
                       <input
                         type="color"
@@ -295,7 +297,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
 
                 {/* Corner Radius */}
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-400 mb-1">Rayon des coins ({borderRadius}px)</label>
+                  <label className="block text-[11px] font-bold text-slate-400 mb-1">{t('mediaSettings.cornerRadiusLabel', { radius: borderRadius })}</label>
                   <input
                     type="range"
                     min="0"
@@ -308,7 +310,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
 
                 {/* Opacity */}
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-400 mb-1">Opacité ({opacity}%)</label>
+                  <label className="block text-[11px] font-bold text-slate-400 mb-1">{t('mediaSettings.opacityLabel', { opacity })}</label>
                   <input
                     type="range"
                     min="10"
@@ -328,7 +330,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
                   onChange={(e) => setShadow(e.target.checked)}
                   className="w-4 h-4 rounded bg-slate-800 border-slate-700 text-blue-600 focus:ring-blue-500 cursor-pointer"
                 />
-                <span className="text-xs font-bold text-slate-300">Ombre portée (Drop Shadow)</span>
+                <span className="text-xs font-bold text-slate-300">{t('mediaSettings.dropShadowLabel')}</span>
               </label>
             </div>
           )}
@@ -336,7 +338,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
           {/* Section 5: Video / Audio Playback Options */}
           {(item.type === 'video' || item.type === 'audio') && (
             <div className="space-y-3 bg-slate-950/60 p-4 rounded-xl border border-slate-800">
-              <div className="text-xs font-bold text-slate-300">▶️ Options de Lecture</div>
+              <div className="text-xs font-bold text-slate-300">{t('mediaSettings.playbackHeading')}</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="flex items-center space-x-2 cursor-pointer">
                   <input
@@ -345,7 +347,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
                     onChange={(e) => setAutoplay(e.target.checked)}
                     className="w-4 h-4 rounded bg-slate-800 border-slate-700 text-blue-600 focus:ring-blue-500 cursor-pointer"
                   />
-                  <span className="text-xs font-bold text-slate-300">Lecture automatique (Autoplay)</span>
+                  <span className="text-xs font-bold text-slate-300">{t('mediaSettings.autoplayLabel')}</span>
                 </label>
 
                 <label className="flex items-center space-x-2 cursor-pointer">
@@ -355,7 +357,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
                     onChange={(e) => setLoop(e.target.checked)}
                     className="w-4 h-4 rounded bg-slate-800 border-slate-700 text-blue-600 focus:ring-blue-500 cursor-pointer"
                   />
-                  <span className="text-xs font-bold text-slate-300">Lecture en boucle (Loop)</span>
+                  <span className="text-xs font-bold text-slate-300">{t('mediaSettings.loopLabel')}</span>
                 </label>
 
                 {item.type === 'video' && (
@@ -366,7 +368,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
                       onChange={(e) => setMuted(e.target.checked)}
                       className="w-4 h-4 rounded bg-slate-800 border-slate-700 text-blue-600 focus:ring-blue-500 cursor-pointer"
                     />
-                    <span className="text-xs font-bold text-slate-300">Vidéo muette (Muted)</span>
+                    <span className="text-xs font-bold text-slate-300">{t('mediaSettings.mutedLabel')}</span>
                   </label>
                 )}
 
@@ -377,7 +379,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
                     onChange={(e) => setControls(e.target.checked)}
                     className="w-4 h-4 rounded bg-slate-800 border-slate-700 text-blue-600 focus:ring-blue-500 cursor-pointer"
                   />
-                  <span className="text-xs font-bold text-slate-300">Afficher les contrôles</span>
+                  <span className="text-xs font-bold text-slate-300">{t('mediaSettings.showControlsLabel')}</span>
                 </label>
               </div>
             </div>
@@ -389,7 +391,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
           <div className="flex items-center space-x-2">
             <label className="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-xs font-bold flex items-center space-x-2 cursor-pointer transition-colors">
               <UploadCloud size={14} />
-              <span>Changer le fichier</span>
+              <span>{t('mediaSettings.replaceFileBtn')}</span>
               <input 
                 type="file" 
                 accept={item.type === 'image' ? 'image/*' : item.type === 'video' ? 'video/*' : 'audio/*'} 
@@ -407,7 +409,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
               className="px-3 py-2 bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/30 rounded-xl text-xs font-bold flex items-center space-x-1.5 transition-all"
             >
               <Trash2 size={14} />
-              <span>Supprimer</span>
+              <span>{t('mediaSettings.deleteBtn')}</span>
             </button>
           </div>
 
@@ -417,7 +419,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
               onClick={onClose}
               className="px-4 py-2 bg-slate-800 hover:bg-slate-750 text-slate-300 rounded-xl text-xs font-bold transition-colors"
             >
-              Annuler
+              {t('mediaSettings.cancelBtn')}
             </button>
 
             <button
@@ -426,7 +428,7 @@ export const MediaSettingsModal: React.FC<MediaSettingsModalProps> = ({
               className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold shadow-lg shadow-blue-600/30 flex items-center space-x-1.5 transition-all active:scale-95"
             >
               <Check size={14} />
-              <span>Enregistrer</span>
+              <span>{t('mediaSettings.saveBtn')}</span>
             </button>
           </div>
         </div>

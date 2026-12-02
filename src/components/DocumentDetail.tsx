@@ -1,8 +1,13 @@
+import { handleMonetizationError } from '../utils/errorHandler';
 import React, { useState, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { FileText, ArrowLeft, Download, Upload, Trash2, Edit, Save, Loader2, File } from "lucide-react";
 import { SupabaseDocument } from "./DocumentsList";
+import { formatDateTime, getStatusLabel, getDocumentTypeLabel } from "../i18n";
 
 import { authService } from '../lib/authService';
+import { requestExportAuthorization } from '../utils/exportEngine';
+import { compressAnyImportedAssetInBackground } from '../utils/documentCompressionEngine';
 
 interface DocumentDetailProps {
   document: SupabaseDocument;
@@ -12,12 +17,14 @@ interface DocumentDetailProps {
 }
 
 export default function DocumentDetail({ document: initialDoc, onBack, onDocumentUpdated, onDocumentDeleted }: DocumentDetailProps) {
+  const { t, i18n } = useTranslation();
   const [doc, setDoc] = useState<SupabaseDocument>(initialDoc);
   const [isEditing, setIsEditing] = useState(false);
   const [title, setTitle] = useState(initialDoc.title);
   const [status, setStatus] = useState(initialDoc.status);
   const [isLoading, setIsLoading] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const saveChanges = async () => {
@@ -46,7 +53,7 @@ export default function DocumentDetail({ document: initialDoc, onBack, onDocumen
   };
 
   const handleDelete = async () => {
-    if (!window.confirm("Voulez-vous vraiment supprimer ce document ?")) return;
+    if (!window.confirm(t("documents.deleteConfirm"))) return;
     
     setIsLoading(true);
     try {
@@ -67,11 +74,14 @@ export default function DocumentDetail({ document: initialDoc, onBack, onDocumen
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
 
     setIsUploading(true);
     try {
+      const compressed = await compressAnyImportedAssetInBackground(rawFile, 'document_detail').catch(() => null);
+      const file = compressed?.processedFile || rawFile;
+
       const reader = new FileReader();
       reader.onload = async (event) => {
         const base64 = event.target?.result as string;
@@ -104,30 +114,45 @@ export default function DocumentDetail({ document: initialDoc, onBack, onDocumen
     }
   };
 
-  const handleDownload = () => {
-    if (!doc.file_url) return;
-    window.open(doc.file_url, '_blank');
+  const handleDownload = async () => {
+    if (!doc.file_url || isDownloading) return;
+    setIsDownloading(true);
+    try {
+      const auth = await requestExportAuthorization(doc.id, 'download');
+      if (!auth.success) {
+        handleMonetizationError(auth);
+        return;
+      }
+      window.open(doc.file_url, '_blank');
+    } catch (e) {
+      console.error(e);
+      handleMonetizationError(t("errors.downloadAuthError"));
+    } finally {
+      setIsDownloading(false);
+    }
   };
 
   return (
-    <div className="h-full flex flex-col bg-white">
-      <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+    <div className="h-full flex flex-col bg-white justify-between">
+      {/* SECTION CONTENANT LES BOUTONS: blanc qui tend vers bleu */}
+      <div className="p-4 bg-[#f0f6ff] border-b-2 border-blue-200/80 flex items-center justify-between shrink-0 shadow-xs button-section">
         <button
           type="button"
           onClick={onBack}
-          className="flex items-center space-x-1 text-slate-500 hover:text-slate-800 transition-colors"
+          className="flex items-center space-x-1.5 px-3.5 h-9 bg-white text-black border border-black/20 hover:bg-black hover:text-white rounded-lg text-xs font-bold transition-all shadow-[0_1px_3px_rgba(0,0,0,0.08)] cursor-pointer group"
         >
           <ArrowLeft size={16} />
-          <span>Retour</span>
+          <span>{t("common.back")}</span>
         </button>
         <div className="flex space-x-2">
           <button 
             onClick={handleDelete}
             disabled={isLoading}
-            className="p-2 text-red-600 hover:bg-red-50 rounded transition-colors disabled:opacity-50"
-            title="Supprimer"
+            className="h-9 px-3 bg-white text-black border border-black/20 hover:bg-black hover:text-white rounded-lg transition-all shadow-[0_1px_3px_rgba(0,0,0,0.08)] disabled:opacity-50 cursor-pointer"
+            title={t("common.delete")}
+            aria-label={t("common.delete")}
           >
-            <Trash2 size={18} />
+            <Trash2 size={16} />
           </button>
         </div>
       </div>
@@ -153,7 +178,7 @@ export default function DocumentDetail({ document: initialDoc, onBack, onDocumen
                     <h2 className="font-bold text-xl text-slate-800">{doc.title}</h2>
                   )}
                   <p className="text-xs text-slate-500 mt-1 uppercase tracking-wider font-mono">
-                    ID: {String(doc.id).substring(0, 8)}
+                    {t("documents.detailId", { id: String(doc.id).substring(0, 8) })}
                   </p>
                 </div>
               </div>
@@ -161,25 +186,27 @@ export default function DocumentDetail({ document: initialDoc, onBack, onDocumen
               {!isEditing ? (
                 <button 
                   onClick={() => setIsEditing(true)}
+                  title={t("common.edit")}
+                  aria-label={t("common.edit")}
                   className="p-2 text-slate-500 hover:bg-slate-200 rounded transition-colors"
                 >
                   <Edit size={16} />
                 </button>
               ) : (
-                <div className="flex space-x-2">
+                <div className="flex space-x-2 p-1 bg-[#f0f6ff] border border-blue-200/80 rounded-xs button-section">
                   <button 
                     onClick={() => { setIsEditing(false); setTitle(doc.title); setStatus(doc.status); }}
-                    className="px-3 py-1 text-sm bg-slate-200 text-slate-700 hover:bg-slate-300 rounded transition-colors"
+                    className="px-3 h-9 text-xs font-bold bg-white text-black border border-black hover:bg-black hover:text-white rounded-xs transition-colors shadow-[0_1px_3px_rgba(0,0,0,0.12)] cursor-pointer"
                   >
-                    Annuler
+                    {t("common.cancel")}
                   </button>
                   <button 
                     onClick={saveChanges}
                     disabled={isLoading}
-                    className="flex items-center space-x-1 px-3 py-1 text-sm bg-blue-600 text-white hover:bg-blue-700 rounded transition-colors"
+                    className="flex items-center space-x-1 px-3 h-9 text-xs font-bold bg-white text-black border border-black hover:bg-black hover:text-white rounded-xs transition-colors shadow-[0_1px_3px_rgba(0,0,0,0.12)] cursor-pointer"
                   >
-                    {isLoading ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                    <span>Enregistrer</span>
+                    {isLoading ? <Loader2 size={14} className="animate-spin text-black" /> : <Save size={14} />}
+                    <span>{t("common.save")}</span>
                   </button>
                 </div>
               )}
@@ -187,20 +214,20 @@ export default function DocumentDetail({ document: initialDoc, onBack, onDocumen
 
             <div className="grid grid-cols-2 gap-4 mt-6 pt-4 border-t border-slate-200">
               <div>
-                <span className="block text-xs font-bold text-slate-500 uppercase mb-1">Type</span>
-                <span className="text-sm font-medium text-slate-800 uppercase">{doc.type}</span>
+                <span className="block text-xs font-bold text-slate-500 uppercase mb-1">{t("documents.detailType")}</span>
+                <span className="text-sm font-medium text-slate-800 uppercase">{getDocumentTypeLabel(doc.type, t, i18n.language)}</span>
               </div>
               <div>
-                <span className="block text-xs font-bold text-slate-500 uppercase mb-1">Statut</span>
+                <span className="block text-xs font-bold text-slate-500 uppercase mb-1">{t("common.status")}</span>
                 {isEditing ? (
                   <select 
                     value={status} 
                     onChange={e => setStatus(e.target.value)}
                     className="text-sm border border-slate-300 bg-white rounded p-1 outline-none"
                   >
-                    <option value="raw">Brut</option>
-                    <option value="processed">Traité</option>
-                    <option value="signed">Signé</option>
+                    <option value="raw">{t("status.raw")}</option>
+                    <option value="processed">{t("status.processed")}</option>
+                    <option value="signed">{t("status.signed")}</option>
                   </select>
                 ) : (
                   <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${
@@ -208,17 +235,17 @@ export default function DocumentDetail({ document: initialDoc, onBack, onDocumen
                     doc.status === 'processed' ? 'bg-blue-100 text-blue-700' :
                     'bg-slate-200 text-slate-700'
                   }`}>
-                    {doc.status}
+                    {getStatusLabel(doc.status, false, t, i18n.language)}
                   </span>
                 )}
               </div>
               <div>
-                <span className="block text-xs font-bold text-slate-500 uppercase mb-1">Créé le</span>
-                <span className="text-sm text-slate-700">{new Date(doc.created_at).toLocaleString()}</span>
+                <span className="block text-xs font-bold text-slate-500 uppercase mb-1">{t("documents.createdOn")}</span>
+                <span className="text-sm text-slate-700">{formatDateTime(doc.created_at, i18n.language)}</span>
               </div>
               <div>
-                <span className="block text-xs font-bold text-slate-500 uppercase mb-1">Mis à jour le</span>
-                <span className="text-sm text-slate-700">{new Date(doc.updated_at).toLocaleString()}</span>
+                <span className="block text-xs font-bold text-slate-500 uppercase mb-1">{t("documents.lastModified")}</span>
+                <span className="text-sm text-slate-700">{formatDateTime(doc.updated_at, i18n.language)}</span>
               </div>
             </div>
           </div>
@@ -227,7 +254,7 @@ export default function DocumentDetail({ document: initialDoc, onBack, onDocumen
           <div className="bg-white border border-slate-200 rounded-lg p-6">
             <h3 className="font-bold text-slate-800 mb-4 flex items-center space-x-2">
               <File size={18} className="text-blue-600" />
-              <span>Fichier attaché</span>
+              <span>{t("documents.attachedFile")}</span>
             </h3>
 
             {doc.file_url ? (
@@ -236,24 +263,25 @@ export default function DocumentDetail({ document: initialDoc, onBack, onDocumen
                   <div className="flex items-center space-x-3">
                     <FileText className="text-green-600" size={24} />
                     <div>
-                      <p className="text-sm font-medium text-green-800">Document disponible</p>
-                      <p className="text-xs text-green-600">Stocké dans le cloud sécurisé</p>
+                      <p className="text-sm font-medium text-green-800">{t("documents.documentAvailable")}</p>
+                      <p className="text-xs text-green-600">{t("documents.storedInSecureCloud")}</p>
                     </div>
                   </div>
                   <div className="flex space-x-2">
                     <button 
                       onClick={handleDownload}
+                      disabled={isDownloading}
                       className="flex items-center space-x-1 px-3 py-1.5 bg-white border border-green-300 text-green-700 hover:bg-green-100 rounded text-sm font-medium transition-colors"
                     >
-                      <Download size={16} />
-                      <span>Ouvrir</span>
+                      {isDownloading ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+                      <span>{t("documents.openShort")}</span>
                     </button>
                   </div>
                 </div>
                 
                 <div className="flex items-center space-x-4">
                   <div className="flex-1 border-t border-slate-200"></div>
-                  <span className="text-xs text-slate-400 font-medium uppercase">Ou remplacer</span>
+                  <span className="text-xs text-slate-400 font-medium uppercase">{t("documents.orReplace")}</span>
                   <div className="flex-1 border-t border-slate-200"></div>
                 </div>
                 
@@ -269,7 +297,7 @@ export default function DocumentDetail({ document: initialDoc, onBack, onDocumen
                   className="w-full py-3 border-2 border-dashed border-slate-300 hover:border-blue-400 text-slate-600 rounded-md flex items-center justify-center space-x-2 transition-colors disabled:opacity-50"
                 >
                   {isUploading ? <Loader2 size={18} className="animate-spin text-blue-600" /> : <Upload size={18} />}
-                  <span className="text-sm font-medium">{isUploading ? "Envoi en cours..." : "Remplacer le fichier"}</span>
+                  <span className="text-sm font-medium">{isUploading ? t("documents.uploading") : t("documents.replaceFile")}</span>
                 </button>
               </div>
             ) : (
@@ -290,8 +318,8 @@ export default function DocumentDetail({ document: initialDoc, onBack, onDocumen
                   ) : (
                     <Upload size={32} className="text-blue-500 mb-2" />
                   )}
-                  <span className="text-sm font-bold uppercase tracking-wider">{isUploading ? "Envoi en cours..." : "Importer un fichier"}</span>
-                  <span className="text-xs font-medium text-blue-500/70">Formats acceptés : PDF, DOCX, Images</span>
+                  <span className="text-sm font-bold uppercase tracking-wider">{isUploading ? t("documents.uploading") : t("documents.uploadFile")}</span>
+                  <span className="text-xs font-medium text-blue-500/70">{t("documents.acceptedFormats")}</span>
                 </button>
               </div>
             )}

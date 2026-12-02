@@ -1,12 +1,73 @@
 import React, { useState } from "react";
 import { X, Sparkles, Upload, Loader2, FileText, AlertTriangle } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { authService } from "../lib/authService";
 
 interface AiTableModalProps {
   onClose: () => void;
   onSuccess: (tableData: any) => void;
 }
 
+function normalizeExtractedTableData(payload: any): {
+  headers: string[];
+  rows: string[][];
+  styles: { themeColor: string; headerBg: string; textColor: string; borderColor: string };
+} {
+  const defaultStyles = {
+    themeColor: "#4f46e5",
+    headerBg: "#f1f5f9",
+    textColor: "#1e293b",
+    borderColor: "#e2e8f0",
+  };
+
+  // Already structured { headers, rows }
+  if (payload?.table && Array.isArray(payload.table.headers) && Array.isArray(payload.table.rows)) {
+    return {
+      headers: payload.table.headers.map((h: any) => String(h ?? "")),
+      rows: payload.table.rows.map((r: any) =>
+        Array.isArray(r) ? r.map((c: any) => String(c ?? "")) : [String(r ?? "")]
+      ),
+      styles: payload.table.styles || defaultStyles,
+    };
+  }
+
+  const rawList = Array.isArray(payload?.data)
+    ? payload.data
+    : Array.isArray(payload)
+      ? payload
+      : [];
+
+  if (rawList.length > 0 && typeof rawList[0] === "object" && !Array.isArray(rawList[0])) {
+    const headerSet = new Set<string>();
+    for (const item of rawList) {
+      if (item && typeof item === "object") {
+        Object.keys(item).forEach((k) => headerSet.add(String(k)));
+      }
+    }
+    const headers = Array.from(headerSet);
+    if (headers.length > 0) {
+      const rows = rawList.map((item: any) =>
+        headers.map((h) => {
+          const v = item?.[h];
+          if (v === null || v === undefined) return "";
+          return typeof v === "object" ? JSON.stringify(v) : String(v);
+        })
+      );
+      return { headers, rows, styles: defaultStyles };
+    }
+  }
+
+  if (rawList.length > 0 && Array.isArray(rawList[0])) {
+    const headers = rawList[0].map((c: any) => String(c ?? ""));
+    const rows = rawList.slice(1).map((r: any[]) => r.map((c: any) => String(c ?? "")));
+    return { headers, rows, styles: defaultStyles };
+  }
+
+  throw new Error("Aucun tableau structuré n'a pu être extrait de ce contenu.");
+}
+
 export default function AiTableModal({ onClose, onSuccess }: AiTableModalProps) {
+  const { t } = useTranslation();
   const [inputText, setInputText] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -16,19 +77,37 @@ export default function AiTableModal({ onClose, onSuccess }: AiTableModalProps) 
     setIsLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/ai-table", {
+      const token = await authService.getFreshToken();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+
+      const response = await fetch("/api/gemini/extract-table", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ data: inputText })
+        headers,
+        body: JSON.stringify({ text: inputText })
       });
-      if (!response.ok) throw new Error("Failed to generate table");
-      const data = await response.json();
-      if (data.error) throw new Error(data.error);
-      
-      onSuccess(data.table);
+
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        throw new Error("Connexion requise : veuillez vous connecter pour générer un tableau par IA.");
+      }
+      if (response.status === 402) {
+        throw new Error("Crédits API insuffisants pour générer ce tableau.");
+      }
+      if (response.status === 429) {
+        throw new Error(data.error || "Quota mensuel atteint pour votre abonnement.");
+      }
+      if (!response.ok || data.error) {
+        throw new Error(data.error || t('aiTableModal.errFailed'));
+      }
+
+      const normalizedTable = normalizeExtractedTableData(data);
+      onSuccess(normalizedTable);
       onClose();
     } catch (err: any) {
-      setError(err.message || "An error occurred");
+      setError(err.message || t('aiTableModal.errGeneric'));
     } finally {
       setIsLoading(false);
     }
@@ -56,8 +135,8 @@ export default function AiTableModal({ onClose, onSuccess }: AiTableModalProps) 
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-800">Générateur de Tableau IA</h2>
-              <p className="text-xs text-slate-500">Collez vos données brutes ou importez un fichier texte/CSV, l'IA structurera le tableau automatiquement.</p>
+              <h2 className="text-lg font-bold text-slate-800">{t('aiTableModal.title')}</h2>
+              <p className="text-xs text-slate-500">{t('aiTableModal.subtitle')}</p>
             </div>
           </div>
           <button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors">
@@ -67,11 +146,11 @@ export default function AiTableModal({ onClose, onSuccess }: AiTableModalProps) 
         
         <div className="p-6 flex-1 overflow-y-auto space-y-4">
           <div className="space-y-2">
-            <label className="text-sm font-semibold text-slate-700">Données à analyser</label>
+            <label className="text-sm font-semibold text-slate-700">{t('aiTableModal.dataLabel')}</label>
             <textarea
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder="Collez ici vos données brutes (ex: liste de produits, notes de réunion, CSV...)"
+              placeholder={t('aiTableModal.dataPlaceholder')}
               className="w-full h-48 p-4 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all resize-none"
             />
           </div>
@@ -79,10 +158,10 @@ export default function AiTableModal({ onClose, onSuccess }: AiTableModalProps) 
           <div className="flex items-center space-x-3">
             <label className="flex items-center justify-center space-x-2 px-4 py-2.5 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer transition-all">
               <Upload className="w-4 h-4 text-slate-500" />
-              <span className="text-sm font-medium text-slate-600">Importer un fichier (CSV/TXT)</span>
+              <span className="text-sm font-medium text-slate-600">{t('aiTableModal.importFileBtn')}</span>
               <input type="file" accept=".csv,.txt" className="hidden" onChange={handleFileUpload} />
             </label>
-            <div className="text-xs text-slate-400">Le contenu remplacera la zone de texte.</div>
+            <div className="text-xs text-slate-400">{t('aiTableModal.importFileHint')}</div>
           </div>
 
           {error && (
@@ -98,7 +177,7 @@ export default function AiTableModal({ onClose, onSuccess }: AiTableModalProps) 
             onClick={onClose}
             className="px-5 py-2.5 text-sm font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors"
           >
-            Annuler
+            {t('aiTableModal.cancel')}
           </button>
           <button
             onClick={handleGenerate}
@@ -108,12 +187,12 @@ export default function AiTableModal({ onClose, onSuccess }: AiTableModalProps) 
             {isLoading ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Analyse en cours...</span>
+                <span>{t('aiTableModal.analyzing')}</span>
               </>
             ) : (
               <>
                 <Sparkles className="w-4 h-4" />
-                <span>Générer le tableau</span>
+                <span>{t('aiTableModal.generateBtn')}</span>
               </>
             )}
           </button>

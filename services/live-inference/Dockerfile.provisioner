@@ -1,0 +1,30 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HF_HUB_DISABLE_SYMLINKS_WARNING=1 \
+    SIMPLIFY_LIVE_MODEL_CACHE=/models \
+    SIMPLIFY_LIVE_TTS_CACHE=/tts-models \
+    SIMPLIFY_LIVE_PROVISION_TMPDIR=/tmp/simplify-live-provision \
+    SIMPLIFY_LIVE_REQUIRE_VERIFY_SHA256=true
+
+WORKDIR /app
+
+RUN groupadd --system simplify \
+    && useradd --system --gid simplify --create-home simplify
+
+COPY requirements.provisioner.txt /app/requirements.provisioner.txt
+RUN pip install --no-cache-dir -r /app/requirements.provisioner.txt
+
+COPY app/__init__.py /app/app/__init__.py
+COPY app/registry.py /app/app/registry.py
+COPY app/security.py /app/app/security.py
+COPY scripts /app/scripts
+
+RUN mkdir -p /models /tts-models /tmp/simplify-live-provision \
+    && chown -R simplify:simplify /app /models /tts-models /tmp/simplify-live-provision
+
+USER simplify
+
+ENTRYPOINT ["python", "-m", "scripts.fetch_verified_models"]
+CMD ["--core-dir", "/models", "--tts-dir", "/tts-models", "--components", "whisper-ct2-small", "m2m100-418m-ct2", "piper-fr-mls-isolated", "piper-en-libritts-isolated"]

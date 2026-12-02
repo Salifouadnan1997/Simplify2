@@ -1,12 +1,24 @@
 import React, { useState } from "react";
 import { DimensionsPanel } from "./DimensionsPanel";
 import { useTranslation } from "react-i18next";
-import { PlusCircle, Image as ImageIcon, Search, Type, Palette, Move, Layers, Grid, Sliders, Settings, Table, Plus, Trash2, Download, Upload, FileSpreadsheet, Edit2, Users, Calendar, Archive, GraduationCap, ClipboardList, Briefcase, CheckSquare, TrendingUp, Coffee, Clock, GitCompare, AlertTriangle, Apple, Truck, PartyPopper, BookOpen, Receipt, Sparkles, Activity, Anchor, Aperture, Bell, Camera, Cloud, Compass, Heart, Home, Key, Lock, Mail, MapPin, Music, Phone, Printer as PrinterIcon, Save, Search as SearchIcon, Send, Shield, ShoppingBag, ShoppingCart, Star, Sun, Tag, Terminal, Ticket, Trash, Umbrella, User, Video, Volume2, Wifi, Zap, ZoomIn, ZoomOut, Target, Smile, Snowflake, Rocket, Radio, Play, Pause, Navigation, Moon, MessageSquare, Mic, Link as LinkIcon, Image as ImageLucide, Headphones, Globe, Flag, LayoutTemplate, Server, Workflow, Network, Database, Accessibility, AlarmClock, AlertCircle, AlertOctagon, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, AtSign, Award, Battery, BatteryCharging, Bluetooth, Book, Bookmark, Box, Cast, Check, CheckCircle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clipboard, Code, Copy, Cpu, CreditCard, Crop, Crosshair, Edit, Edit3, ExternalLink, Eye, EyeOff, FastForward, File, FileMinus, FilePlus, FileText, Filter, Folder, FolderMinus, FolderPlus, Maximize, Maximize2, Minimize2, Scissors, Wand2, RefreshCw } from "lucide-react";
+import { PlusCircle, Image as ImageIcon, Search, Type, Palette, Move, Layers, Grid, Sliders, Settings, Table, Plus, Trash2, Download, Upload, FileSpreadsheet, Edit2, Users, Calendar, Archive, GraduationCap, ClipboardList, Briefcase, CheckSquare, TrendingUp, Coffee, Clock, GitCompare, AlertTriangle, Apple, Truck, PartyPopper, BookOpen, Receipt, Sparkles, Activity, Anchor, Aperture, Bell, Camera, Cloud, Compass, Heart, Home, Key, Lock, Mail, MapPin, Music, Phone, Printer as PrinterIcon, Save, Search as SearchIcon, Send, Shield, ShoppingBag, ShoppingCart, Star, Sun, Tag, Terminal, Ticket, Trash, Umbrella, User, Video, Volume2, Wifi, Zap, ZoomIn, ZoomOut, Target, Smile, Snowflake, Rocket, Radio, Play, Pause, Navigation, Moon, MessageSquare, Mic, Link as LinkIcon, Image as ImageLucide, Headphones, Globe, Flag, LayoutTemplate, Server, Workflow, Network, Database, Accessibility, AlarmClock, AlertCircle, AlertOctagon, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, AtSign, Award, Battery, BatteryCharging, Bluetooth, Book, Bookmark, Box, Cast, Check, CheckCircle, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clipboard, Code, Copy, Cpu, CreditCard, Crop, Crosshair, Edit, Edit3, ExternalLink, Eye, EyeOff, FastForward, File, FileMinus, FilePlus, FileText, Filter, Folder, FolderMinus, FolderPlus, Maximize, Maximize2, Minimize2, Scissors, Wand2, RefreshCw, Square, Unlink, Link } from "lucide-react";
 import { TABLE_TEMPLATES } from "./tableTemplates";
 import { stampsAndBadges } from "../data/stamps";
+import { 
+  geometricShapes, 
+  flowchartShapesList, 
+  arrowShapes, 
+  speechBubblesList, 
+  starsAndSymbolsList, 
+  bannersAndRibbonsList, 
+  lineShapesList,
+  allCustomShapes
+} from "../data/shapesCatalog";
 import { SmartDocument, DocumentStyleSettings } from "../types";
 import { removeImageBackground, replaceImageBackgroundWithImage } from "../utils";
 import FormattingPanel from "./FormattingPanel";
+import { FIFTY_DIAGRAM_TEMPLATES, DIAGRAM_DOMAINS } from "../data/diagramTemplates";
+import { sanitizeSvgMarkup } from "../lib/sanitizeHtml";
 
 const PRESET_ICONS = [
   { name: "Activity", icon: Activity }, { name: "Anchor", icon: Anchor }, { name: "Aperture", icon: Aperture }, { name: "Bell", icon: Bell },
@@ -23,9 +35,6 @@ const PRESET_ICONS = [
   { name: "Moon", icon: Moon }, { name: "MessageSquare", icon: MessageSquare }, { name: "Mic", icon: Mic }, { name: "Link", icon: LinkIcon },
   { name: "Headphones", icon: Headphones }, { name: "Globe", icon: Globe }, { name: "Flag", icon: Flag }
 ];
-
-
-import { FIFTY_DIAGRAM_TEMPLATES, DIAGRAM_DOMAINS } from "../data/diagramTemplates";
 
 export const DIAGRAM_MODULES = FIFTY_DIAGRAM_TEMPLATES;
 
@@ -168,6 +177,10 @@ interface CanvaProPanelProps {
   onUpdateStyle?: (settings: DocumentStyleSettings) => void;
   onTriggerSave?: () => void;
   onChangeDocument?: (doc: SmartDocument) => void;
+  currentTab?: "elements" | "dimensions" | "icons" | "diagrams" | "templates" | "text" | "upload" | "style" | "table" | "format" | "smart-styles";
+  onTabChange?: (tab: "elements" | "dimensions" | "icons" | "diagrams" | "templates" | "text" | "upload" | "style" | "table" | "format" | "smart-styles") => void;
+  hideTopTabs?: boolean;
+  onClose?: () => void;
 }
 
 export default function CanvaProPanel({
@@ -188,14 +201,30 @@ export default function CanvaProPanel({
   onUpdateStyle,
   onTriggerSave,
   onChangeDocument,
+  currentTab,
+  onTabChange,
+  hideTopTabs = false,
+  onClose,
 }: CanvaProPanelProps) {
   const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedDomain, setSelectedDomain] = useState<string>("Tous les domaines");
   const selectedElement = smartDocument?.elements?.find(e => e.id === selectedBlockId);
   const currentRadius = selectedElement?.borderRadius !== undefined ? selectedElement.borderRadius : 0;
+  const currentRadiusTL = selectedElement?.borderRadiusTopLeft !== undefined ? selectedElement.borderRadiusTopLeft : currentRadius;
+  const currentRadiusTR = selectedElement?.borderRadiusTopRight !== undefined ? selectedElement.borderRadiusTopRight : currentRadius;
+  const currentRadiusBR = selectedElement?.borderRadiusBottomRight !== undefined ? selectedElement.borderRadiusBottomRight : currentRadius;
+  const currentRadiusBL = selectedElement?.borderRadiusBottomLeft !== undefined ? selectedElement.borderRadiusBottomLeft : currentRadius;
+  const isCornersLinked = selectedElement?.borderRadiusLinked !== false;
+  const areCornersEqual = currentRadiusTL === currentRadiusTR && currentRadiusTR === currentRadiusBR && currentRadiusBR === currentRadiusBL;
+  const [showIndividualCorners, setShowIndividualCorners] = useState(false);
   const currentOpacity = selectedElement?.opacity !== undefined ? selectedElement.opacity : 100;
-  const [activeSubTab, setActiveSubTab] = useState<"elements" | "dimensions" | "icons" | "diagrams" | "templates" | "text" | "upload" | "style" | "table" | "format" | "smart-styles">("elements");
+  const [internalTab, setInternalTab] = useState<"elements" | "dimensions" | "icons" | "diagrams" | "templates" | "text" | "upload" | "style" | "table" | "format" | "smart-styles">("elements");
+  const activeSubTab = currentTab || internalTab;
+  const handleSelectTab = (tab: "elements" | "dimensions" | "icons" | "diagrams" | "templates" | "text" | "upload" | "style" | "table" | "format" | "smart-styles") => {
+    setInternalTab(tab);
+    if (onTabChange) onTabChange(tab);
+  };
   const [tableTargetPageIndex, setTableTargetPageIndex] = useState<number>(activePageIndex);
 
   // Galerie & Automatic Background Removal State
@@ -241,346 +270,74 @@ export default function CanvaProPanel({
   }, [activePageIndex]);
   
   React.useEffect(() => {
-    if (selectedBlockType === "table") setActiveSubTab("table");
-    else if (selectedBlockType === "text" && activeSubTab !== "text" && activeSubTab !== "dimensions") setActiveSubTab("text");
-    else if (selectedBlockType && activeSubTab !== "style" && activeSubTab !== "text" && activeSubTab !== "table" && activeSubTab !== "dimensions") setActiveSubTab("dimensions");
-    else if (selectedBlockType && activeSubTab === "table") setActiveSubTab("style");
-  }, [selectedBlockType]);
-
-  // Flowchart SVG Templates
-  const flowchartShapes = [
-    {
-      name: "Hexagone Logigramme",
-      type: "hexagon-flow",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><polygon points="25,10 75,10 95,50 75,90 25,90 5,50" fill="#3b82f6" stroke="#1d4ed8" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Capsule Arrondie",
-      type: "capsule-flow",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><rect x="5" y="20" width="90" height="60" rx="30" ry="30" fill="#10b981" stroke="#047857" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Rectangle",
-      type: "rectangle-flow",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><rect x="5" y="10" width="90" height="80" rx="6" fill="#f59e0b" stroke="#d97706" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Losange (Décision)",
-      type: "diamond-flow",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><polygon points="50,5 95,50 50,95 5,50" fill="#ef4444" stroke="#b91c1c" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Document Vague",
-      type: "wave-card-flow",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><path d="M 5,10 L 95,10 L 95,75 Q 72.5,90 50,75 Q 27.5,60 5,75 Z" fill="#8b5cf6" stroke="#6d28d9" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Parallélogramme",
-      type: "parallelogram-flow",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><polygon points="25,15 95,15 75,85 5,85" fill="#ec4899" stroke="#be185d" stroke-width="2" /></svg>`
+    if (selectedBlockId) {
+      if (selectedBlockType === "table") {
+        handleSelectTab("table");
+      } else {
+        handleSelectTab("style");
+      }
     }
-  ];
+  }, [selectedBlockId, selectedBlockType]);
 
-  // Speech Bubbles SVG Templates
-  const textBubbles = [
-    {
-      name: "Bulle Rectangulaire",
-      type: "bubble-rect",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><path d="M 10,10 L 90,10 A 8,8 0 0,1 98,18 L 98,68 A 8,8 0 0,1 90,76 L 45,76 L 25,95 L 30,76 L 10,76 A 8,8 0 0,1 2,68 L 2,18 A 8,8 0 0,1 10,10 Z" fill="#1e293b" stroke="#0f172a" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Bulle Ovale",
-      type: "bubble-oval",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><path d="M 50,10 C 78,10 98,25 98,45 C 98,65 78,80 50,80 C 40,80 30,92 18,97 C 22,88 22,83 18,78 C 8,72 2,60 2,45 C 2,25 22,10 50,10 Z" fill="#334155" stroke="#1e293b" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Nuage Rêve",
-      type: "bubble-cloud",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><path d="M 22,65 C 12,65 7,55 12,45 C 7,35 17,25 25,30 C 30,15 45,12 55,20 C 65,12 80,15 83,25 C 93,25 98,35 93,45 C 98,55 88,65 78,65 C 80,73 73,78 68,73 C 63,82 50,82 45,73 C 38,78 30,78 25,73 C 15,78 7,75 12,65 Z" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Bulle Carrée",
-      type: "bubble-square",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><path d="M 5,5 L 95,5 L 95,75 L 40,75 L 20,95 L 20,75 L 5,75 Z" fill="#0284c7" stroke="#0369a1" stroke-width="2" /></svg>`
-    }
-  ];
+  // Flowchart SVG Templates (Pure white, sharp borders)
+  const flowchartShapes = flowchartShapesList;
+
+  // Speech Bubbles SVG Templates (Pure white, sharp geometry)
+  const textBubbles = speechBubblesList;
 
   // Lines
-  const lineShapes = [
-    {
-      name: "Ligne Continue",
-      type: "line-solid",
-      svg: `<svg viewBox="0 0 100 20" width="100%" height="100%" style="overflow: visible;"><line x1="2" y1="10" x2="98" y2="10" stroke="#1e293b" stroke-width="6" stroke-linecap="round" /></svg>`
-    },
-    {
-      name: "Ligne Pointillée",
-      type: "line-dashed",
-      svg: `<svg viewBox="0 0 100 20" width="100%" height="100%" style="overflow: visible;"><line x1="2" y1="10" x2="98" y2="10" stroke="#1e293b" stroke-width="6" stroke-dasharray="10,10" stroke-linecap="round" /></svg>`
-    },
-    {
-      name: "Ligne Fine Pointillée",
-      type: "line-dotted",
-      svg: `<svg viewBox="0 0 100 20" width="100%" height="100%" style="overflow: visible;"><line x1="2" y1="10" x2="98" y2="10" stroke="#1e293b" stroke-width="6" stroke-dasharray="2,8" stroke-linecap="round" /></svg>`
-    },
-    {
-      name: "Flèche Directionnelle",
-      type: "line-arrow",
-      svg: `<svg viewBox="0 0 100 20" width="100%" height="100%" style="overflow: visible;"><line x1="2" y1="10" x2="88" y2="10" stroke="#1e293b" stroke-width="5" stroke-linecap="round" /><polygon points="84,2 98,10 84,18" fill="#1e293b" /></svg>`
-    },
-    {
-      name: "Double Flèche",
-      type: "line-double-arrow",
-      svg: `<svg viewBox="0 0 100 20" width="100%" height="100%" style="overflow: visible;"><polygon points="16,2 2,10 16,18" fill="#1e293b" /><line x1="12" y1="10" x2="88" y2="10" stroke="#1e293b" stroke-width="5" /><polygon points="84,2 98,10 84,18" fill="#1e293b" /></svg>`
-    }
-  ];
+  const lineShapes = lineShapesList;
 
-  // Base Shapes
-  const baseShapes = [
-    {
-      name: "Trapèze",
-      type: "trapezoid",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><polygon points="20,10 80,10 98,90 2,90" fill="#f43f5e" stroke="#be185d" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Bouclier",
-      type: "shield",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><path d="M 10,10 L 90,10 L 90,50 C 90,75 50,95 50,95 C 50,95 10,75 10,50 Z" fill="#84cc16" stroke="#4d7c0f" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Arche Ronde",
-      type: "arch",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><path d="M 10,90 L 10,40 A 40,40 0 0,1 90,40 L 90,90 Z" fill="#a855f7" stroke="#7e22ce" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Triangle Angle",
-      type: "triangle",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><polygon points="10,10 90,90 10,90" fill="#06b6d4" stroke="#0891b2" stroke-width="2" /></svg>`
-    }
-  ];
+  // Base Geometric Shapes
+  const baseShapes = geometricShapes;
 
-  // Polygons
-  const polygons = [
-    {
-      name: "Pentagone",
-      type: "pentagon",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><polygon points="50,5 98,40 80,95 20,95 2,40" fill="#6366f1" stroke="#4338ca" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Hexagone Régulier",
-      type: "hexagon-reg",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><polygon points="50,2 93,27 93,77 50,98 7,77 7,27" fill="#14b8a6" stroke="#0f766e" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Octogone",
-      type: "octagon",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><polygon points="29,2 71,2 98,29 98,71 71,98 29,98 2,71 2,29" fill="#e11d48" stroke="#9f1239" stroke-width="2" /></svg>`
-    }
-  ];
+  // Polygons & Geometric Shapes
+  const polygons = geometricShapes.filter(s => s.type.startsWith("geo-p") || s.type.startsWith("geo-h") || s.type.startsWith("geo-o") || s.type.startsWith("geo-d"));
 
-  // Stars
-  const stars = [
-    {
-      name: "Étoile 4 Points",
-      type: "star-4",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><path d="M 50,2 Q 50,50 98,50 Q 50,50 50,98 Q 50,50 2,50 Q 50,50 50,2 Z" fill="#fbbf24" stroke="#d97706" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Étoile Classique",
-      type: "star-5",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><polygon points="50,2 63,37 100,37 70,59 82,97 50,74 18,97 30,59 0,37 37,37" fill="#f59e0b" stroke="#b45309" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Étoile 8 Points",
-      type: "star-8",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><path d="M 50,2 L 60,37 L 95,27 L 70,50 L 95,73 L 60,63 L 50,98 L 40,63 L 5,73 L 30,50 L 5,27 L 40,37 Z" fill="#ea580c" stroke="#c2410c" stroke-width="2" /></svg>`
-    }
-  ];
+  // Stars & Symbols
+  const stars = starsAndSymbolsList;
 
-  // Champs de Formulaire (Interactive Mock Fields)
+  // Champs de Formulaire (White background, sharp rectangular borders, no unrequested rounding)
   const formFields = [
     {
       name: "Champ Saisie Texte",
       type: "form-text",
-      svg: `<svg viewBox="0 0 200 40" width="100%" height="100%" style="overflow: visible;"><rect x="2" y="2" width="196" height="36" rx="6" fill="#f8fafc" stroke="#3b82f6" stroke-width="2" /><text x="12" y="24" font-family="Inter, sans-serif" font-size="11" font-weight="500" fill="#94a3b8">Entrez votre texte...</text></svg>`
+      svg: `<svg viewBox="0 0 200 40" width="100%" height="100%" style="overflow: visible;"><rect x="2" y="2" width="196" height="36" fill="#ffffff" stroke="#1e293b" stroke-width="2" /><text x="12" y="24" font-family="Inter, sans-serif" font-size="11" font-weight="500" fill="#64748b">Entrez votre texte...</text></svg>`
     },
     {
       name: "Case à cocher Coché",
       type: "form-checkbox-checked",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><rect x="10" y="10" width="80" height="80" rx="15" fill="#10b981" stroke="#047857" stroke-width="3" /><path d="M30,50 L45,65 L70,35" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" /></svg>`
+      svg: `<svg viewBox="8.5 8.5 83 83" width="100%" height="100%" style="overflow: visible;"><rect x="10" y="10" width="80" height="80" fill="#ffffff" stroke="#1e293b" stroke-width="3" /><path d="M30,50 L45,65 L70,35" fill="none" stroke="#1e293b" stroke-width="8" stroke-linecap="square" stroke-linejoin="miter" /></svg>`
     },
     {
       name: "Case à cocher Vide",
       type: "form-checkbox-empty",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><rect x="10" y="10" width="80" height="80" rx="15" fill="#f8fafc" stroke="#cbd5e1" stroke-width="6" /></svg>`
+      svg: `<svg viewBox="8.5 8.5 83 83" width="100%" height="100%" style="overflow: visible;"><rect x="10" y="10" width="80" height="80" fill="#ffffff" stroke="#1e293b" stroke-width="3" /></svg>`
     },
     {
       name: "Bouton Radio Sélectionné",
       type: "form-radio-selected",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><circle cx="50" cy="50" r="40" fill="#f8fafc" stroke="#3b82f6" stroke-width="6" /><circle cx="50" cy="50" r="20" fill="#3b82f6" /></svg>`
+      svg: `<svg viewBox="8.5 8.5 83 83" width="100%" height="100%" style="overflow: visible;"><circle cx="50" cy="50" r="40" fill="#ffffff" stroke="#1e293b" stroke-width="3" /><circle cx="50" cy="50" r="20" fill="#1e293b" /></svg>`
     },
     {
       name: "Bouton Radio Vide",
       type: "form-radio-empty",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><circle cx="50" cy="50" r="40" fill="#f8fafc" stroke="#cbd5e1" stroke-width="6" /></svg>`
+      svg: `<svg viewBox="8.5 8.5 83 83" width="100%" height="100%" style="overflow: visible;"><circle cx="50" cy="50" r="40" fill="#ffffff" stroke="#1e293b" stroke-width="3" /></svg>`
     },
     {
       name: "Zone Signature Manuscrite",
       type: "form-signature",
-      svg: `<svg viewBox="0 0 200 60" width="100%" height="100%" style="overflow: visible;"><line x1="10" y1="50" x2="190" y2="50" stroke="#475569" stroke-width="2" stroke-dasharray="4,4" /><text x="15" y="44" font-family="Georgia, serif" font-size="28" fontStyle="italic" font-weight="bold" fill="#2563eb">X</text><path d="M40,35 Q60,15 80,35 T120,25 T160,35 T180,20" fill="none" stroke="#1d4ed8" stroke-width="2.5" stroke-linecap="round" /><text x="120" y="58" font-family="Inter, sans-serif" font-size="8" fill="#94a3b8">Signature autorisée</text></svg>`
+      svg: `<svg viewBox="0 0 200 60" width="100%" height="100%" style="overflow: visible;"><rect x="2" y="2" width="196" height="56" fill="#ffffff" stroke="#1e293b" stroke-width="1.5" /><line x1="10" y1="46" x2="190" y2="46" stroke="#1e293b" stroke-width="1.5" stroke-dasharray="4,4" /><text x="15" y="40" font-family="Georgia, serif" font-size="24" font-style="italic" font-weight="bold" fill="#1e293b">X</text><path d="M40,32 Q60,15 80,32 T120,22 T160,32 T180,18" fill="none" stroke="#1e293b" stroke-width="2" stroke-linecap="square" /><text x="110" y="54" font-family="Inter, sans-serif" font-size="7.5" fill="#64748b">Signature autorisée</text></svg>`
     },
     {
       name: "Sélecteur de Date",
       type: "form-date",
-      svg: `<svg viewBox="0 0 200 40" width="100%" height="100%" style="overflow: visible;"><rect x="2" y="2" width="196" height="36" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2" /><text x="12" y="24" font-family="Inter, sans-serif" font-size="11" font-weight="500" fill="#64748b">JJ / MM / AAAA</text><rect x="164" y="8" width="24" height="24" rx="4" fill="#e2e8f0" /><rect x="169" y="14" width="14" height="12" fill="none" stroke="#475569" stroke-width="1.5" /><line x1="173" y1="12" x2="173" y2="15" stroke="#475569" stroke-width="1.5" /><line x1="179" y1="12" x2="179" y2="15" stroke="#475569" stroke-width="1.5" /></svg>`
+      svg: `<svg viewBox="0 0 200 40" width="100%" height="100%" style="overflow: visible;"><rect x="2" y="2" width="196" height="36" fill="#ffffff" stroke="#1e293b" stroke-width="2" /><text x="12" y="24" font-family="Inter, sans-serif" font-size="11" font-weight="500" fill="#64748b">JJ / MM / AAAA</text><rect x="164" y="8" width="24" height="24" fill="#ffffff" stroke="#1e293b" stroke-width="1.5" /><line x1="169" y1="16" x2="183" y2="16" stroke="#1e293b" stroke-width="1.5" /></svg>`
     },
     {
       name: "Liste Déroulante",
       type: "form-dropdown",
-      svg: `<svg viewBox="0 0 200 40" width="100%" height="100%" style="overflow: visible;"><rect x="2" y="2" width="196" height="36" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2" /><text x="12" y="24" font-family="Inter, sans-serif" font-size="11" font-weight="500" fill="#64748b">Sélectionnez une option...</text><polygon points="175,17 181,23 187,17" fill="#475569" /></svg>`
-    }
-  ];
-
-  // Tampons & Badges Professionnels (imported from stamps.ts)
-  // Icônes Utilitaires & Réseaux Sociaux
-  const utilityIcons = [
-    {
-      name: "Icône Téléphone",
-      type: "icon-phone",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><circle cx="50" cy="50" r="45" fill="#3b82f6" /><path d="M40,30 C38,30 35,32 35,35 C35,48 45,65 58,70 C62,71 65,70 67,68 L72,62 C73,61 73,59 71,58 L60,52 C59,51 57,52 56,53 L52,57 C47,54 44,50 42,45 L46,41 C47,40 47,38 46,37 L40,31 C39,30 39,30 40,30 Z" fill="#ffffff" /></svg>`
-    },
-    {
-      name: "Icône E-mail",
-      type: "icon-email",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><circle cx="50" cy="50" r="45" fill="#eab308" /><rect x="25" y="32" width="50" height="36" rx="4" fill="#ffffff" /><path d="M25,36 L50,52 L75,36" fill="none" stroke="#eab308" stroke-width="4" stroke-linejoin="round" /></svg>`
-    },
-    {
-      name: "Icône Localisation",
-      type: "icon-pin",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><circle cx="50" cy="50" r="45" fill="#ef4444" /><path d="M50,22 C37,22 28,31 28,43 C28,58 50,78 50,78 C50,78 72,58 72,43 C72,31 63,22 50,22 Z M50,51 C45,51 41,47 41,42 C41,37 45,33 50,33 C55,33 59,37 59,42 C59,47 55,51 50,51 Z" fill="#ffffff" /></svg>`
-    },
-    {
-      name: "Icône Globe Site",
-      type: "icon-globe",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><circle cx="50" cy="50" r="45" fill="#6366f1" /><circle cx="50" cy="50" r="28" fill="none" stroke="#ffffff" stroke-width="4" /><ellipse cx="50" cy="50" rx="14" ry="28" fill="none" stroke="#ffffff" stroke-width="4" /><line x1="15" y1="50" x2="85" y2="50" stroke="#ffffff" stroke-width="4" /><line x1="22" y1="30" x2="78" y2="30" stroke="#ffffff" stroke-width="3" /><line x1="22" y1="70" x2="78" y2="70" stroke="#ffffff" stroke-width="3" /></svg>`
-    }
-  ];
-
-  // Cadres, Ornements & Séparateurs
-  const decorativeElements = [
-    {
-      name: "Cadre Certificat Or",
-      type: "frame-certificate",
-      svg: `<svg viewBox="0 0 200 140" width="100%" height="100%" style="overflow: visible;"><rect x="4" y="4" width="192" height="132" fill="none" stroke="#b45309" stroke-width="4" /><rect x="10" y="10" width="180" height="120" fill="none" stroke="#fef3c7" stroke-width="1.5" /><rect x="14" y="14" width="172" height="112" fill="none" stroke="#b45309" stroke-width="1" /><rect x="2" y="2" width="14" height="14" fill="#78350f" /><rect x="184" y="2" width="14" height="14" fill="#78350f" /><rect x="2" y="124" width="14" height="14" fill="#78350f" /><rect x="184" y="124" width="14" height="14" fill="#78350f" /></svg>`
-    },
-    {
-      name: "Séparateur Royal",
-      type: "divider-royal",
-      svg: `<svg viewBox="0 0 200 20" width="100%" height="100%" style="overflow: visible;"><line x1="5" y1="10" x2="195" y2="10" stroke="#bf953f" stroke-width="1.5" /><polygon points="100,2 105,10 100,18 95,10" fill="#bf953f" /><circle cx="85" cy="10" r="3" fill="#bf953f" /><circle cx="115" cy="10" r="3" fill="#bf953f" /></svg>`
-    },
-    {
-      name: "Cadre Simple Minimal",
-      type: "frame-simple",
-      svg: `<svg viewBox="0 0 200 140" width="100%" height="100%" style="overflow: visible;"><rect x="6" y="6" width="188" height="128" fill="none" stroke="#1e293b" stroke-width="2" /><rect x="12" y="12" width="176" height="116" fill="none" stroke="#94a3b8" stroke-width="0.5" /></svg>`
-    },
-    {
-      name: "Cadre Classique Baroque",
-      type: "frame-baroque",
-      svg: `<svg viewBox="0 0 200 140" width="100%" height="100%" style="overflow: visible;"><rect x="6" y="6" width="188" height="128" fill="none" stroke="#7c2d12" stroke-width="3" /><rect x="12" y="12" width="176" height="116" fill="none" stroke="#d97706" stroke-width="1" /><path d="M6,16 L16,6 M194,16 L184,6 M6,124 L16,134 M194,124 L184,134" stroke="#7c2d12" stroke-width="3" /><circle cx="16" cy="16" r="4" fill="#d97706" /><circle cx="184" cy="16" r="4" fill="#d97706" /><circle cx="16" cy="124" r="4" fill="#d97706" /><circle cx="184" cy="124" r="4" fill="#d97706" /></svg>`
-    },
-    {
-      name: "Cadre Moderne Art Déco",
-      type: "frame-artdeco",
-      svg: `<svg viewBox="0 0 200 140" width="100%" height="100%" style="overflow: visible;"><rect x="8" y="8" width="184" height="124" fill="none" stroke="#111827" stroke-width="2.5" /><rect x="14" y="14" width="172" height="112" fill="none" stroke="#b45309" stroke-width="1.5" /><path d="M4,4 L24,4 L24,24 M176,4 L196,4 L196,24 M4,136 L24,136 L24,116 M176,136 L196,136 L196,116" fill="none" stroke="#111827" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Cadre Double Ligne Fin",
-      type: "frame-double-fine",
-      svg: `<svg viewBox="0 0 200 140" width="100%" height="100%" style="overflow: visible;"><rect x="6" y="6" width="188" height="128" fill="none" stroke="#475569" stroke-width="1.5" /><rect x="10" y="10" width="180" height="120" fill="none" stroke="#475569" stroke-width="0.75" /></svg>`
-    },
-    {
-      name: "Séparateur Floral",
-      type: "divider-floral",
-      svg: `<svg viewBox="0 0 200 20" width="100%" height="100%" style="overflow: visible;"><line x1="10" y1="10" x2="190" y2="10" stroke="#059669" stroke-width="1.5" /><path d="M90,10 C93,5 97,5 100,10 C103,5 107,5 110,10 C107,15 103,15 100,10 C97,15 93,15 90,10 Z" fill="#059669" /><path d="M75,10 Q80,2 85,10 M125,10 Q120,2 115,10" fill="none" stroke="#059669" stroke-width="1.5" stroke-linecap="round" /></svg>`
-    },
-    {
-      name: "Séparateur Géométrique",
-      type: "divider-geo",
-      svg: `<svg viewBox="0 0 200 20" width="100%" height="100%" style="overflow: visible;"><line x1="5" y1="10" x2="195" y2="10" stroke="#0f172a" stroke-width="1" /><polygon points="100,4 106,10 100,16 94,10" fill="#0f172a" /><polygon points="80,6 84,10 80,14 76,10" fill="none" stroke="#0f172a" stroke-width="1" /><polygon points="120,6 124,10 120,14 116,10" fill="none" stroke="#0f172a" stroke-width="1" /></svg>`
-    },
-    {
-      name: "Coin Fleur-de-Lys",
-      type: "corner-fleurdelys",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><path d="M10,40 L10,10 L40,10 M10,10 C15,18 20,20 28,28 C20,20 18,15 10,10 Z" fill="none" stroke="#d97706" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /><circle cx="28" cy="28" r="3" fill="#d97706" /></svg>`
-    },
-    {
-      name: "Coin Classique",
-      type: "corner-classic",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><path d="M5,50 L5,5 L50,5" fill="none" stroke="#1e293b" stroke-width="2" /><path d="M12,35 L12,12 L35,12" fill="none" stroke="#475569" stroke-width="1" /><path d="M5,5 Q18,18 25,25 Q18,32 5,45" fill="none" stroke="#1e293b" stroke-width="1.5" /></svg>`
-    },
-    {
-      name: "Cadre Pointillé",
-      type: "frame-dotted",
-      svg: `<svg viewBox="0 0 200 140" width="100%" height="100%" style="overflow: visible;"><rect x="6" y="6" width="188" height="128" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="2,3" /></svg>`
-    },
-    {
-      name: "Cadre Grec Antique",
-      type: "frame-greek",
-      svg: `<svg viewBox="0 0 200 140" width="100%" height="100%" style="overflow: visible;"><rect x="8" y="8" width="184" height="124" fill="none" stroke="#0f172a" stroke-width="1.5" /><path d="M8,8 H20 V20 H14 V14 H8 Z M192,8 H180 V20 H186 V14 H192 Z M8,132 H20 V120 H14 V126 H8 Z M192,132 H180 V120 H186 V126 H192 Z" fill="#0f172a" /></svg>`
-    },
-    {
-      name: "Séparateur Étoilé",
-      type: "divider-star",
-      svg: `<svg viewBox="0 0 200 20" width="100%" height="100%" style="overflow: visible;"><line x1="10" y1="10" x2="80" y2="10" stroke="#bf953f" stroke-width="1.5" /><line x1="120" y1="10" x2="190" y2="10" stroke="#bf953f" stroke-width="1.5" /><polygon points="100,2 103,9 110,10 105,14 107,21 100,17 93,21 95,14 90,10 97,9" fill="#bf953f" /><polygon points="88,5 90,10 95,11 91,14 92,19 88,16 84,19 85,14 81,11 86,10" fill="#bf953f" opacity="0.7" /><polygon points="112,5 114,10 119,11 115,14 116,19 112,16 108,19 109,14 105,11 110,10" fill="#bf953f" opacity="0.7" /></svg>`
-    },
-    {
-      name: "Séparateur Vague",
-      type: "divider-wave",
-      svg: `<svg viewBox="0 0 200 20" width="100%" height="100%" style="overflow: visible;"><path d="M10,10 Q32.5,2 55,10 T100,10 T145,10 T190,10" fill="none" stroke="#0891b2" stroke-width="2" stroke-linecap="round" /></svg>`
-    },
-    {
-      name: "Cadre Tech / Cyber",
-      type: "frame-tech",
-      svg: `<svg viewBox="0 0 200 140" width="100%" height="100%" style="overflow: visible;"><path d="M25,8 H8 V25 M175,8 H192 V25 M25,132 H8 V115 M175,132 H192 V115" fill="none" stroke="#0284c7" stroke-width="3" stroke-linecap="square" /><rect x="14" y="14" width="172" height="112" fill="none" stroke="#0ea5e9" stroke-width="0.75" stroke-dasharray="10,5" /></svg>`
-    },
-    {
-      name: "Cadre Vintage Rose",
-      type: "frame-vintage",
-      svg: `<svg viewBox="0 0 200 140" width="100%" height="100%" style="overflow: visible;"><rect x="12" y="12" width="176" height="116" fill="none" stroke="#881337" stroke-width="2" /><path d="M12,24 Q6,18 12,12 Q18,6 24,12 M188,24 Q194,18 188,12 Q182,6 176,12 M12,116 Q6,122 12,128 Q18,134 24,128 M188,116 Q194,122 188,128 Q182,134 176,128" fill="none" stroke="#881337" stroke-width="2" /></svg>`
-    },
-    {
-      name: "Séparateur Pointillé",
-      type: "divider-dotted-double",
-      svg: `<svg viewBox="0 0 200 20" width="100%" height="100%" style="overflow: visible;"><line x1="5" y1="7" x2="195" y2="7" stroke="#475569" stroke-width="1.5" stroke-dasharray="2,3" /><line x1="5" y1="13" x2="195" y2="13" stroke="#475569" stroke-width="1.5" stroke-dasharray="2,3" /><circle cx="100" cy="10" r="5" fill="#475569" stroke="#ffffff" stroke-width="1.5" /></svg>`
-    },
-    {
-      name: "Ornement En-tête",
-      type: "ornament-header",
-      svg: `<svg viewBox="0 0 200 30" width="100%" height="100%" style="overflow: visible;"><path d="M10,15 Q50,0 100,25 Q150,0 190,15" fill="none" stroke="#b45309" stroke-width="1.5" stroke-linecap="round" /><path d="M30,22 Q100,5 170,22" fill="none" stroke="#d97706" stroke-width="0.75" /><circle cx="100" cy="12" r="3" fill="#b45309" /></svg>`
-    },
-    {
-      name: "Cadre Coins Évidés",
-      type: "frame-hollow-corners",
-      svg: `<svg viewBox="0 0 200 140" width="100%" height="100%" style="overflow: visible;"><path d="M20,6 H180 A14,14 0 0,1 194,20 V120 A14,14 0 0,1 180,134 H20 A14,14 0 0,1 6,120 V20 A14,14 0 0,1 20,6 Z" fill="none" stroke="#0284c7" stroke-width="2" /><path d="M24,10 H176 A10,10 0 0,1 186,20 V120 A10,10 0 0,1 176,130 H24 A10,10 0 0,1 14,120 V20 A10,10 0 0,1 24,10 Z" fill="none" stroke="#38bdf8" stroke-width="0.75" /></svg>`
-    },
-    {
-      name: "Cadre Watermark",
-      type: "frame-double-watermark",
-      svg: `<svg viewBox="0 0 200 140" width="100%" height="100%" style="overflow: visible;"><rect x="4" y="4" width="192" height="132" fill="none" stroke="#e2e8f0" stroke-width="3" /><rect x="10" y="10" width="180" height="120" fill="none" stroke="#e2e8f0" stroke-width="1" /></svg>`
-    },
-    {
-      name: "Séparateur Tressé",
-      type: "divider-braided",
-      svg: `<svg viewBox="0 0 200 20" width="100%" height="100%" style="overflow: visible;"><path d="M10,10 Q25,2 40,10 T70,10 T100,10 T130,10 T160,10 T190,10 M10,10 Q25,18 40,10 T70,10 T100,10 T130,10 T160,10 T190,10" fill="none" stroke="#4f46e5" stroke-width="1.5" stroke-linecap="round" opacity="0.6" /></svg>`
-    },
-    {
-      name: "Coin Moderne",
-      type: "corner-modern-dot",
-      svg: `<svg viewBox="0 0 100 100" width="100%" height="100%" style="overflow: visible;"><path d="M10,40 L10,10 L40,10" fill="none" stroke="#0ea5e9" stroke-width="3" stroke-linecap="round" /><circle cx="20" cy="20" r="4" fill="#38bdf8" /><circle cx="35" cy="35" r="2.5" fill="#38bdf8" /></svg>`
-    },
-    {
-      name: "Cadre Dentelle",
-      type: "frame-lace-royal",
-      svg: `<svg viewBox="0 0 200 140" width="100%" height="100%" style="overflow: visible;"><rect x="10" y="10" width="180" height="120" fill="none" stroke="#b45309" stroke-width="2.5" /><path d="M10,10 Q15,5 20,10 T30,10 T40,10 T50,10 T60,10 T70,10 T80,10 T90,10 T100,10 T110,10 T120,10 T130,10 T140,10 T150,10 T160,10 T170,10 T180,10 T190,10" fill="none" stroke="#b45309" stroke-width="1" /><path d="M10,10 Q5,15 10,20 T10,30 T10,40 T10,50 T10,60 T10,70 T10,80 T10,90 T10,100 T10,110 T10,120 T10,130 T10,140" fill="none" stroke="#b45309" stroke-width="1" /><path d="M10,130 Q15,135 20,130 T30,130 T40,130 T50,130 T60,130 T70,130 T80,130 T90,130 T100,130 T110,130 T120,130 T130,130 T140,130 T150,130 T160,130 T170,130 T180,130 T190,130" fill="none" stroke="#b45309" stroke-width="1" /><path d="M190,10 Q195,15 190,20 T190,30 T190,40 T190,50 T190,60 T190,70 T190,80 T190,90 T190,100 T190,110 T190,120 T190,130 T190,140" fill="none" stroke="#b45309" stroke-width="1" /></svg>`
+      svg: `<svg viewBox="0 0 200 40" width="100%" height="100%" style="overflow: visible;"><rect x="2" y="2" width="196" height="36" fill="#ffffff" stroke="#1e293b" stroke-width="2" /><text x="12" y="24" font-family="Inter, sans-serif" font-size="11" font-weight="500" fill="#64748b">Sélectionnez une option...</text><polygon points="175,17 181,23 187,17" fill="#1e293b" /></svg>`
     }
   ];
 
@@ -715,38 +472,45 @@ export default function CanvaProPanel({
       </div>
 
       {/* Navigation Sub-Tabs */}
-      <div className="flex border-b border-slate-100 bg-slate-50 shrink-0 overflow-x-auto custom-scrollbar-h">
-        {[
-          { id: "elements", label: "Éléments", icon: Grid },
-          { id: "dimensions", label: "Dimensions", icon: Maximize },
-          { id: "icons", label: "Icônes", icon: Sparkles },
-          { id: "diagrams", label: "Diagrammes", icon: Layers },
-          { id: "templates", label: "Modèles", icon: LayoutTemplate },
-          { id: "smart-styles", label: "Styles Pro", icon: Zap },
-          { id: "text", label: "Texte", icon: Type },
-          { id: "table", label: "Tableau", icon: Table },
-          { id: "upload", label: "Galerie", icon: ImageIcon },
-          { id: "style", label: "Style", icon: Palette },
-          { id: "format", label: "Format", icon: Sliders },
-        ].map((sub) => {
-          const Icon = sub.icon;
-          const isSelected = activeSubTab === sub.id;
-          return (
-            <button
-              key={sub.id}
-              onClick={() => setActiveSubTab(sub.id as any)}
-              className={`flex-none min-w-[64px] px-2 py-2 text-[9px] font-bold uppercase tracking-wider border-b-2 flex flex-col items-center justify-center gap-1 transition-all ${
-                isSelected
-                  ? "border-emerald-600 text-emerald-700 bg-white"
-                  : "border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50"
-              }`}
-            >
-              <Icon size={14} />
-              <span>{sub.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {!hideTopTabs && (
+        <div className="flex border-b border-slate-100 bg-slate-50 shrink-0 overflow-x-auto custom-scrollbar-h">
+          {[
+            { id: "elements", label: "Éléments", icon: Grid },
+            { id: "style", label: "Personnaliser", icon: Palette, highlight: !!selectedBlockId },
+            { id: "text", label: "Texte", icon: Type },
+            { id: "table", label: "Tableau", icon: Table },
+            { id: "dimensions", label: "Dimensions", icon: Maximize },
+            { id: "icons", label: "Icônes", icon: Sparkles },
+            { id: "diagrams", label: "Diagrammes", icon: Layers },
+            { id: "templates", label: "Modèles", icon: LayoutTemplate },
+            { id: "smart-styles", label: "Styles Pro", icon: Zap },
+            { id: "upload", label: "Galerie", icon: ImageIcon },
+            { id: "format", label: "Format", icon: Sliders },
+          ].map((sub) => {
+            const Icon = sub.icon;
+            const isSelected = activeSubTab === sub.id;
+            return (
+              <button
+                key={sub.id}
+                onClick={() => handleSelectTab(sub.id as any)}
+                className={`flex-none min-w-[64px] px-2 py-2 text-[9px] font-bold uppercase tracking-wider border-b-2 flex flex-col items-center justify-center gap-1 transition-all relative ${
+                  isSelected
+                    ? "border-emerald-600 text-emerald-700 bg-white"
+                    : sub.highlight
+                    ? "border-emerald-300 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50/50"
+                    : "border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/50"
+                }`}
+              >
+                <Icon size={14} />
+                <span>{sub.label}</span>
+                {sub.highlight && !isSelected && (
+                  <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Tab Contents */}
       <div className="flex-1 overflow-y-auto p-4 pb-36 custom-scrollbar">
@@ -812,7 +576,7 @@ export default function CanvaProPanel({
                       className="bg-slate-50 hover:bg-cyan-50/80 rounded-lg p-2 flex flex-col items-center justify-between border border-slate-200/80 hover:border-cyan-400 transition-all group cursor-pointer text-left h-[130px] relative overflow-hidden shadow-xs"
                       title={`${shape.name} (${shape.domain}) - ${shape.description}`}
                     >
-                      <div className="w-full h-14 flex items-center justify-center group-hover:scale-105 transition-transform my-auto overflow-hidden" dangerouslySetInnerHTML={{ __html: shape.svg }} />
+                      <div className="w-full h-14 flex items-center justify-center group-hover:scale-105 transition-transform my-auto overflow-hidden" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(shape.svg) }} />
                       <div className="w-full pt-1 border-t border-slate-100 mt-auto">
                         <span className="text-[9px] text-slate-800 font-bold truncate block w-full text-center">{shape.name}</span>
                         <span className="text-[7.5px] text-cyan-600 font-semibold truncate block w-full text-center">{shape.domain}</span>
@@ -836,7 +600,7 @@ export default function CanvaProPanel({
                       className="aspect-square bg-slate-50 hover:bg-emerald-50 rounded-lg p-2.5 flex flex-col items-center justify-center border border-slate-100 hover:border-emerald-300 transition-all group cursor-pointer"
                       title={shape.name}
                     >
-                      <div className="w-full h-8 flex items-center justify-center group-hover:scale-110 transition-transform" dangerouslySetInnerHTML={{ __html: shape.svg }} />
+                      <div className="w-full h-8 flex items-center justify-center group-hover:scale-110 transition-transform" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(shape.svg) }} />
                       <span className="text-[8px] text-slate-600 font-bold truncate w-full text-center mt-2">{shape.name}</span>
                     </button>
                   ))}
@@ -873,7 +637,7 @@ export default function CanvaProPanel({
                     className="h-24 bg-slate-50 hover:bg-fuchsia-50 rounded-lg p-2 flex flex-col items-center justify-center border border-slate-100 hover:border-fuchsia-300 transition-all group cursor-pointer"
                     title={shape.name}
                   >
-                    <div className="w-full h-14 flex items-center justify-center group-hover:scale-105 transition-transform" dangerouslySetInnerHTML={{ __html: shape.svg }} />
+                    <div className="w-full h-14 flex items-center justify-center group-hover:scale-105 transition-transform" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(shape.svg) }} />
                     <span className="text-[10px] text-slate-700 font-bold truncate w-full text-center mt-2">{shape.name}</span>
                   </button>
                 ))}
@@ -898,8 +662,10 @@ export default function CanvaProPanel({
                   return (
                     <button
                       key={idx}
-                      onClick={() => {
-                        const svgString = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 24 24" fill="none" stroke="#1e293b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h20"/></svg>`;
+                      onClick={(e) => {
+                        const svgEl = e.currentTarget.querySelector('svg');
+                        const rawSvg = svgEl ? svgEl.outerHTML : `<svg viewBox="0 0 24 24" width="100%" height="100%"></svg>`;
+                        const svgString = rawSvg.replace(/width="[^"]+"/, 'width="100%"').replace(/height="[^"]+"/, 'height="100%"');
                         onAddShape("icon-" + preset.name, svgString);
                       }}
                       className="aspect-square bg-slate-50 hover:bg-indigo-50 rounded-xl flex items-center justify-center border border-slate-100 hover:border-indigo-300 transition-all group cursor-pointer text-slate-700 hover:text-indigo-600 shadow-sm hover:shadow"
@@ -915,243 +681,235 @@ export default function CanvaProPanel({
         )}
 
         {activeSubTab === "elements" && (
-          <div className="space-y-6">
-            {/* Champs de Formulaire (Saisie / Form Fields) */}
+          <div className="space-y-4">
+            {/* Formes Géométriques & Polygones (25 éléments) */}
+            {filterShapes(geometricShapes).length > 0 && (
+              <div>
+                <div className="flex justify-between items-center mb-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="flex h-1.5 w-1.5 rounded-full bg-blue-500" />
+                    <h3 className="text-[11px] font-bold text-slate-900 tracking-tight">Formes Géométriques ({geometricShapes.length})</h3>
+                  </div>
+                  <span className="text-[9px] text-blue-600 font-semibold">Bords Nets</span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {filterShapes(geometricShapes).map((shape, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => onAddShape(shape.type, shape.svg)}
+                      className="aspect-square bg-slate-50 hover:bg-white rounded-md p-1 flex flex-col items-center justify-center border border-slate-200 hover:border-blue-400 hover:shadow-xs transition-all group cursor-pointer"
+                      title={shape.name}
+                    >
+                      <div className="w-6 h-6 flex items-center justify-center group-hover:scale-110 transition-transform" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(shape.svg) }} />
+                      <span className="text-[7px] text-slate-600 font-medium truncate w-full text-center mt-0.5 leading-none">{shape.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Formes de Logigramme (14 éléments) */}
+            {filterShapes(flowchartShapesList).length > 0 && (
+              <div>
+                <div className="flex justify-between items-center mb-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    <h3 className="text-[11px] font-bold text-slate-900 tracking-tight">Logigramme & Schémas ({flowchartShapesList.length})</h3>
+                  </div>
+                  <span className="text-[9px] text-emerald-600 font-semibold">Standard</span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {filterShapes(flowchartShapesList).map((shape, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => onAddShape(shape.type, shape.svg)}
+                      className="aspect-square bg-slate-50 hover:bg-white rounded-md p-1 flex flex-col items-center justify-center border border-slate-200 hover:border-emerald-400 hover:shadow-xs transition-all group cursor-pointer"
+                      title={shape.name}
+                    >
+                      <div className="w-6 h-6 flex items-center justify-center group-hover:scale-110 transition-transform" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(shape.svg) }} />
+                      <span className="text-[7px] text-slate-600 font-medium truncate w-full text-center mt-0.5 leading-none">{shape.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Flèches & Directions Vectorielles (12 éléments) */}
+            {filterShapes(arrowShapes).length > 0 && (
+              <div>
+                <div className="flex justify-between items-center mb-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="flex h-1.5 w-1.5 rounded-full bg-cyan-500" />
+                    <h3 className="text-[11px] font-bold text-slate-900 tracking-tight">Flèches & Directions ({arrowShapes.length})</h3>
+                  </div>
+                  <span className="text-[9px] text-cyan-600 font-semibold">Vectoriel</span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {filterShapes(arrowShapes).map((shape, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => onAddShape(shape.type, shape.svg)}
+                      className="aspect-square bg-slate-50 hover:bg-white rounded-md p-1 flex flex-col items-center justify-center border border-slate-200 hover:border-cyan-400 hover:shadow-xs transition-all group cursor-pointer"
+                      title={shape.name}
+                    >
+                      <div className="w-6 h-6 flex items-center justify-center group-hover:scale-110 transition-transform" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(shape.svg) }} />
+                      <span className="text-[7px] text-slate-600 font-medium truncate w-full text-center mt-0.5 leading-none">{shape.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Bulles de Texte & Callouts (8 éléments) */}
+            {filterShapes(speechBubblesList).length > 0 && (
+              <div>
+                <div className="flex justify-between items-center mb-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="flex h-1.5 w-1.5 rounded-full bg-violet-500" />
+                    <h3 className="text-[11px] font-bold text-slate-900 tracking-tight">Bulles de Dialogue ({speechBubblesList.length})</h3>
+                  </div>
+                  <span className="text-[9px] text-violet-600 font-semibold">Callouts</span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {filterShapes(speechBubblesList).map((shape, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => onAddShape(shape.type, shape.svg)}
+                      className="aspect-square bg-slate-50 hover:bg-white rounded-md p-1 flex flex-col items-center justify-center border border-slate-200 hover:border-violet-400 hover:shadow-xs transition-all group cursor-pointer"
+                      title={shape.name}
+                    >
+                      <div className="w-6 h-6 flex items-center justify-center group-hover:scale-110 transition-transform" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(shape.svg) }} />
+                      <span className="text-[7px] text-slate-600 font-medium truncate w-full text-center mt-0.5 leading-none">{shape.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Étoiles & Symboles Pro (17 éléments) */}
+            {filterShapes(starsAndSymbolsList).length > 0 && (
+              <div>
+                <div className="flex justify-between items-center mb-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="flex h-1.5 w-1.5 rounded-full bg-amber-500" />
+                    <h3 className="text-[11px] font-bold text-slate-900 tracking-tight">Étoiles & Symboles ({starsAndSymbolsList.length})</h3>
+                  </div>
+                  <span className="text-[9px] text-amber-600 font-semibold">Symboles</span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {filterShapes(starsAndSymbolsList).map((shape, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => onAddShape(shape.type, shape.svg)}
+                      className="aspect-square bg-slate-50 hover:bg-white rounded-md p-1 flex flex-col items-center justify-center border border-slate-200 hover:border-amber-400 hover:shadow-xs transition-all group cursor-pointer"
+                      title={shape.name}
+                    >
+                      <div className="w-6 h-6 flex items-center justify-center group-hover:scale-110 transition-transform" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(shape.svg) }} />
+                      <span className="text-[7px] text-slate-600 font-medium truncate w-full text-center mt-0.5 leading-none">{shape.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Bannières & Rubans Graphiques (6 éléments) */}
+            {filterShapes(bannersAndRibbonsList).length > 0 && (
+              <div>
+                <div className="flex justify-between items-center mb-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="flex h-1.5 w-1.5 rounded-full bg-rose-500" />
+                    <h3 className="text-[11px] font-bold text-slate-900 tracking-tight">Bannières & Rubans ({bannersAndRibbonsList.length})</h3>
+                  </div>
+                  <span className="text-[9px] text-rose-600 font-semibold">Graphique</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {filterShapes(bannersAndRibbonsList).map((shape, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => onAddShape(shape.type, shape.svg)}
+                      className="h-12 bg-slate-50 hover:bg-white rounded-md p-1 flex flex-col items-center justify-center border border-slate-200 hover:border-rose-400 hover:shadow-xs transition-all group cursor-pointer"
+                      title={shape.name}
+                    >
+                      <div className="w-full h-6 flex items-center justify-center group-hover:scale-105 transition-transform px-1" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(shape.svg) }} />
+                      <span className="text-[7px] text-slate-600 font-medium truncate w-full text-center mt-0.5 leading-none">{shape.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Lignes & Séparateurs (8 éléments) */}
+            {filterShapes(lineShapesList).length > 0 && (
+              <div>
+                <div className="flex justify-between items-center mb-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="flex h-1.5 w-1.5 rounded-full bg-slate-600" />
+                    <h3 className="text-[11px] font-bold text-slate-900 tracking-tight">Lignes & Séparateurs ({lineShapesList.length})</h3>
+                  </div>
+                  <span className="text-[9px] text-slate-600 font-semibold">Filets</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {filterShapes(lineShapesList).map((shape, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => onAddShape(shape.type, shape.svg)}
+                      className="h-10 bg-slate-50 hover:bg-white rounded-md p-1 flex flex-col items-center justify-center border border-slate-200 hover:border-slate-400 hover:shadow-xs transition-all group cursor-pointer"
+                      title={shape.name}
+                    >
+                      <div className="w-full h-4 flex items-center justify-center group-hover:scale-x-105 transition-transform px-1" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(shape.svg) }} />
+                      <span className="text-[7px] text-slate-600 font-medium truncate w-full text-center mt-0.5 leading-none">{shape.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Champs de Formulaire & Saisie */}
             {filterShapes(formFields).length > 0 && (
               <div>
-                <div className="flex justify-between items-center mb-2">
+                <div className="flex justify-between items-center mb-1.5">
                   <div className="flex items-center gap-1.5">
-                    <span className="flex h-2 w-2 rounded-full bg-blue-500 animate-pulse" />
-                    <h3 className="text-xs font-bold text-slate-900 tracking-tight">Champs de Saisie & Formulaire</h3>
+                    <span className="flex h-1.5 w-1.5 rounded-full bg-blue-500" />
+                    <h3 className="text-[11px] font-bold text-slate-900 tracking-tight">Champs de Formulaire ({formFields.length})</h3>
                   </div>
-                  <span className="text-[10px] text-blue-600 font-bold hover:underline cursor-pointer">Recommandé</span>
+                  <span className="text-[9px] text-blue-600 font-semibold">Formulaires</span>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   {filterShapes(formFields).map((shape, idx) => (
                     <button
                       key={idx}
                       onClick={() => onAddShape(shape.type, shape.svg)}
-                      className="h-14 bg-slate-50 hover:bg-blue-50 rounded-lg p-2 flex flex-col items-center justify-center border border-slate-100 hover:border-blue-300 transition-all group cursor-pointer"
+                      className="h-11 bg-slate-50 hover:bg-white rounded-md p-1 flex flex-col items-center justify-center border border-slate-200 hover:border-blue-400 hover:shadow-xs transition-all group cursor-pointer"
                       title={shape.name}
                     >
-                      <div className="w-full h-8 flex items-center justify-center group-hover:scale-105 transition-transform px-1" dangerouslySetInnerHTML={{ __html: shape.svg }} />
-                      <span className="text-[8px] text-slate-600 font-bold truncate w-full text-center mt-1">{shape.name}</span>
+                      <div className="w-full h-5 flex items-center justify-center group-hover:scale-105 transition-transform px-1" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(shape.svg) }} />
+                      <span className="text-[7px] text-slate-600 font-medium truncate w-full text-center mt-0.5 leading-none">{shape.name}</span>
                     </button>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* Tampons & Badges Professionnels (Stamps & Badges) */}
+            {/* Tampons & Badges Professionnels */}
             {filterShapes(stampsAndBadges).length > 0 && (
               <div>
-                <div className="flex justify-between items-center mb-2">
+                <div className="flex justify-between items-center mb-1.5">
                   <div className="flex items-center gap-1.5">
-                    <span className="flex h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
-                    <h3 className="text-xs font-bold text-slate-900 tracking-tight">Tampons & Badges Pro</h3>
+                    <span className="flex h-1.5 w-1.5 rounded-full bg-rose-500" />
+                    <h3 className="text-[11px] font-bold text-slate-900 tracking-tight">Tampons & Badges Pro ({stampsAndBadges.length})</h3>
                   </div>
-                  <span className="text-[10px] text-rose-600 font-bold hover:underline cursor-pointer">Officiel</span>
+                  <span className="text-[9px] text-rose-600 font-semibold">Certifié</span>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   {filterShapes(stampsAndBadges).map((shape, idx) => (
                     <button
                       key={idx}
                       onClick={() => onAddShape(shape.type, shape.svg)}
-                      className="h-16 bg-slate-50 hover:bg-rose-50 rounded-lg p-2 flex flex-col items-center justify-center border border-slate-100 hover:border-rose-300 transition-all group cursor-pointer"
+                      className="h-12 bg-slate-50 hover:bg-white rounded-md p-1 flex flex-col items-center justify-center border border-slate-200 hover:border-rose-400 hover:shadow-xs transition-all group cursor-pointer"
                       title={shape.name}
                     >
-                      <div className="w-full h-10 flex items-center justify-center group-hover:scale-105 transition-transform" dangerouslySetInnerHTML={{ __html: shape.svg }} />
-                      <span className="text-[8px] text-slate-600 font-bold truncate w-full text-center mt-1">{shape.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Flowchart Shapes */}
-            {filterShapes(flowchartShapes).length > 0 && (
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <h3 className="text-xs font-bold text-slate-900 tracking-tight">Formes de logigramme</h3>
-                  <span className="text-[10px] text-emerald-600 font-bold hover:underline cursor-pointer">Afficher tout</span>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {filterShapes(flowchartShapes).map((shape, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => onAddShape(shape.type, shape.svg)}
-                      className="aspect-square bg-slate-50 hover:bg-emerald-50 rounded-lg p-2.5 flex flex-col items-center justify-center border border-slate-100 hover:border-emerald-300 transition-all group cursor-pointer"
-                      title={shape.name}
-                    >
-                      <div className="w-12 h-12 flex items-center justify-center group-hover:scale-110 transition-transform" dangerouslySetInnerHTML={{ __html: shape.svg }} />
-                      <span className="text-[8px] text-slate-500 font-medium truncate w-full text-center mt-1.5">{shape.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Speech Bubbles */}
-            {filterShapes(textBubbles).length > 0 && (
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <h3 className="text-xs font-bold text-slate-900 tracking-tight">Bulles de texte</h3>
-                  <span className="text-[10px] text-emerald-600 font-bold hover:underline cursor-pointer">Afficher tout</span>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {filterShapes(textBubbles).map((shape, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => onAddShape(shape.type, shape.svg)}
-                      className="aspect-square bg-slate-50 hover:bg-emerald-50 rounded-lg p-2.5 flex flex-col items-center justify-center border border-slate-100 hover:border-emerald-300 transition-all group cursor-pointer"
-                      title={shape.name}
-                    >
-                      <div className="w-12 h-12 flex items-center justify-center group-hover:scale-110 transition-transform" dangerouslySetInnerHTML={{ __html: shape.svg }} />
-                      <span className="text-[8px] text-slate-500 font-medium truncate w-full text-center mt-1.5">{shape.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Lines */}
-            {filterShapes(lineShapes).length > 0 && (
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <h3 className="text-xs font-bold text-slate-900 tracking-tight">Lignes</h3>
-                  <span className="text-[10px] text-emerald-600 font-bold hover:underline cursor-pointer">Afficher tout</span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {filterShapes(lineShapes).map((shape, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => onAddShape(shape.type, shape.svg)}
-                      className="h-14 bg-slate-50 hover:bg-emerald-50 rounded-lg p-2 flex flex-col items-center justify-center border border-slate-100 hover:border-emerald-300 transition-all group cursor-pointer"
-                      title={shape.name}
-                    >
-                      <div className="w-full h-6 flex items-center justify-center group-hover:scale-x-105 transition-transform px-2" dangerouslySetInnerHTML={{ __html: shape.svg }} />
-                      <span className="text-[8px] text-slate-500 font-medium truncate w-full text-center mt-1">{shape.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Base Shapes */}
-            {filterShapes(baseShapes).length > 0 && (
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <h3 className="text-xs font-bold text-slate-900 tracking-tight">Formes de base</h3>
-                  <span className="text-[10px] text-emerald-600 font-bold hover:underline cursor-pointer">Afficher tout</span>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {filterShapes(baseShapes).map((shape, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => onAddShape(shape.type, shape.svg)}
-                      className="aspect-square bg-slate-50 hover:bg-emerald-50 rounded-lg p-2.5 flex flex-col items-center justify-center border border-slate-100 hover:border-emerald-300 transition-all group cursor-pointer"
-                      title={shape.name}
-                    >
-                      <div className="w-12 h-12 flex items-center justify-center group-hover:scale-110 transition-transform" dangerouslySetInnerHTML={{ __html: shape.svg }} />
-                      <span className="text-[8px] text-slate-500 font-medium truncate w-full text-center mt-1.5">{shape.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Polygons */}
-            {filterShapes(polygons).length > 0 && (
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <h3 className="text-xs font-bold text-slate-900 tracking-tight">Polygones</h3>
-                  <span className="text-[10px] text-emerald-600 font-bold hover:underline cursor-pointer">Afficher tout</span>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {filterShapes(polygons).map((shape, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => onAddShape(shape.type, shape.svg)}
-                      className="aspect-square bg-slate-50 hover:bg-emerald-50 rounded-lg p-2.5 flex flex-col items-center justify-center border border-slate-100 hover:border-emerald-300 transition-all group cursor-pointer"
-                      title={shape.name}
-                    >
-                      <div className="w-12 h-12 flex items-center justify-center group-hover:scale-110 transition-transform" dangerouslySetInnerHTML={{ __html: shape.svg }} />
-                      <span className="text-[8px] text-slate-500 font-medium truncate w-full text-center mt-1.5">{shape.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Stars */}
-            {filterShapes(stars).length > 0 && (
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <h3 className="text-xs font-bold text-slate-900 tracking-tight">Étoiles</h3>
-                  <span className="text-[10px] text-emerald-600 font-bold hover:underline cursor-pointer">Afficher tout</span>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {filterShapes(stars).map((shape, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => onAddShape(shape.type, shape.svg)}
-                      className="aspect-square bg-slate-50 hover:bg-emerald-50 rounded-lg p-2.5 flex flex-col items-center justify-center border border-slate-100 hover:border-emerald-300 transition-all group cursor-pointer"
-                      title={shape.name}
-                    >
-                      <div className="w-12 h-12 flex items-center justify-center group-hover:scale-110 transition-transform" dangerouslySetInnerHTML={{ __html: shape.svg }} />
-                      <span className="text-[8px] text-slate-500 font-medium truncate w-full text-center mt-1.5">{shape.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Icônes Utilitaires & Réseaux (Utility Icons & Socials) */}
-            {filterShapes(utilityIcons).length > 0 && (
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="flex h-2 w-2 rounded-full bg-indigo-500 animate-pulse" />
-                    <h3 className="text-xs font-bold text-slate-900 tracking-tight">Pictogrammes & Contacts</h3>
-                  </div>
-                  <span className="text-[10px] text-indigo-600 font-bold hover:underline cursor-pointer">Utilitaires</span>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {filterShapes(utilityIcons).map((shape, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => onAddShape(shape.type, shape.svg)}
-                      className="aspect-square bg-slate-50 hover:bg-indigo-50 rounded-lg p-2 flex flex-col items-center justify-center border border-slate-100 hover:border-indigo-300 transition-all group cursor-pointer"
-                      title={shape.name}
-                    >
-                      <div className="w-10 h-10 flex items-center justify-center group-hover:scale-110 transition-transform" dangerouslySetInnerHTML={{ __html: shape.svg }} />
-                      <span className="text-[8px] text-slate-500 font-medium truncate w-full text-center mt-1.5">{shape.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Cadres, Ornements & Séparateurs (decorativeElements) */}
-            {filterShapes(decorativeElements).length > 0 && (
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="flex h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
-                    <h3 className="text-xs font-bold text-slate-900 tracking-tight">Cadres & Ornements de Page</h3>
-                  </div>
-                  <span className="text-[10px] text-amber-600 font-bold hover:underline cursor-pointer">Mise en page</span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {filterShapes(decorativeElements).map((shape, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => onAddShape(shape.type, shape.svg)}
-                      className="h-16 bg-slate-50 hover:bg-amber-50 rounded-lg p-2 flex flex-col items-center justify-center border border-slate-100 hover:border-amber-300 transition-all group cursor-pointer"
-                      title={shape.name}
-                    >
-                      <div className="w-full h-10 flex items-center justify-center group-hover:scale-105 transition-transform" dangerouslySetInnerHTML={{ __html: shape.svg }} />
-                      <span className="text-[8px] text-slate-600 font-bold truncate w-full text-center mt-1">{shape.name}</span>
+                      <div className="w-full h-6 flex items-center justify-center group-hover:scale-105 transition-transform" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(shape.svg) }} />
+                      <span className="text-[7px] text-slate-600 font-medium truncate w-full text-center mt-0.5 leading-none">{shape.name}</span>
                     </button>
                   ))}
                 </div>
@@ -2201,9 +1959,9 @@ export default function CanvaProPanel({
                       { name: "Émeraude Royale", color: "#065f46" },
                       { name: "Rose Blush", color: "#f43f5e" },
                       { name: "Noir Onyx", color: "#0f172a" },
-                      { name: "Ardoise Canva", color: "#1e293b" },
+                      { name: "Ardoise Pro", color: "#1e293b" },
                       { name: "Menthe Douce", color: "#10b981" },
-                      { name: "Bleu Canva", color: "#3b82f6" },
+                      { name: "Bleu Royal", color: "#3b82f6" },
                       { name: "Orange Premium", color: "#f97316" },
                       { name: "Jaune Soleil", color: "#eab308" },
                       { name: "Rouge Rubis", color: "#ef4444" },
@@ -2214,7 +1972,7 @@ export default function CanvaProPanel({
                     ].map((c) => (
                       <button
                         key={c.color}
-                        onClick={() => onUpdateBlockStyle("color", c.color)}
+                        onClick={() => onUpdateBlockStyle(selectedBlockType === "shape" ? "shape-bg-color" : "color", c.color)}
                         className="w-7 h-7 rounded-full border border-slate-200 shadow-sm transition-transform hover:scale-110 relative group flex items-center justify-center cursor-pointer"
                         style={{ backgroundColor: c.color }}
                         title={c.name}
@@ -2244,7 +2002,7 @@ export default function CanvaProPanel({
                     ].map((g) => (
                       <button
                         key={g.id}
-                        onClick={() => onUpdateBlockStyle("color", selectedBlockType === "text" ? g.css : `url(#${g.id})`)}
+                        onClick={() => onUpdateBlockStyle(selectedBlockType === "shape" ? "shape-bg-color" : "color", g.css)}
                         className="h-7 rounded-lg border border-slate-200 shadow-sm transition-transform hover:scale-105 relative group cursor-pointer"
                         style={{ background: g.css }}
                         title={g.name}
@@ -2268,7 +2026,7 @@ export default function CanvaProPanel({
                     </div>
                     <input 
                       type="color" 
-                      onChange={(e) => onUpdateBlockStyle("color", e.target.value)}
+                      onChange={(e) => onUpdateBlockStyle(selectedBlockType === "shape" ? "shape-bg-color" : "color", e.target.value)}
                       className="w-10 h-8 rounded-lg cursor-pointer border border-slate-200 overflow-hidden bg-white shadow-sm"
                       title="Choisir une couleur libre"
                     />
@@ -2276,7 +2034,7 @@ export default function CanvaProPanel({
                 </div>
 
                 {/* Sizing & Stretching Controls (Independent Dimensions) */}
-                {true && (
+                {false && (
                   <div>
                     <span className="text-[10px] font-extrabold text-slate-500 uppercase tracking-widest block mb-2 flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> Étirer & Redimensionner l'Élément
@@ -2423,26 +2181,222 @@ export default function CanvaProPanel({
                     <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" /> Finition & Style
                   </span>
                   
-                  {/* Rounded Corners */}
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-700">Angles arrondis :</span>
-                    <div className="flex items-center space-x-1.5">
-                      <button
-                        type="button"
-                        onClick={() => onUpdateBlockStyle("element-border-radius", `${Math.max(0, currentRadius - 4)}`)}
-                        className="w-6 h-6 flex items-center justify-center bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-lg font-black text-xs transition-colors shadow-sm cursor-pointer"
-                      >
-                        -
-                      </button>
-                      <span className="text-[10px] font-mono font-bold text-slate-600 min-w-[32px] text-center">{currentRadius}px</span>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateBlockStyle("element-border-radius", `${Math.min(200, currentRadius + 4)}`)}
-                        className="w-6 h-6 flex items-center justify-center bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-lg font-black text-xs transition-colors shadow-sm cursor-pointer"
-                      >
-                        +
-                      </button>
+                  {/* Rounded Corners (4 Sommets Individuels) */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-700">Arrondi global :</span>
+                      <div className="flex items-center space-x-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onUpdateBlockStyle("element-border-radius", `${Math.max(0, currentRadius - 4)}`)}
+                          className="w-6 h-6 flex items-center justify-center bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-lg font-black text-xs transition-colors shadow-sm cursor-pointer"
+                          title="Diminuer l'arrondi (-4px)"
+                        >
+                          -
+                        </button>
+                        <span className="text-[10px] font-mono font-bold text-slate-600 min-w-[32px] text-center">
+                          {areCornersEqual ? `${currentRadius}px` : "Mixte"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateBlockStyle("element-border-radius", `${Math.min(200, currentRadius + 4)}`)}
+                          className="w-6 h-6 flex items-center justify-center bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-lg font-black text-xs transition-colors shadow-sm cursor-pointer"
+                          title="Augmenter l'arrondi (+4px)"
+                        >
+                          +
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setShowIndividualCorners(!showIndividualCorners)}
+                          className={`px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                            showIndividualCorners || !areCornersEqual
+                              ? "bg-indigo-600 text-white shadow-xs"
+                              : "bg-white hover:bg-slate-100 border border-slate-200 text-slate-700"
+                          }`}
+                          title="Gérer les 4 sommets individuellement"
+                        >
+                          <Square size={10} />
+                          <span>4 sommets</span>
+                        </button>
+                      </div>
                     </div>
+
+                    {/* Collapsible 4 Individual Corners Section */}
+                    {showIndividualCorners && (
+                      <div className="bg-white p-2.5 rounded-lg border border-slate-200 shadow-xs space-y-2.5 mt-1 animate-in fade-in zoom-in-95 duration-150">
+                        <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                          <span className="text-[10px] font-bold text-slate-600">Sommets individuels</span>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateBlockStyle("element-border-radius-toggle-link", "toggle")}
+                            className={`px-2 py-0.5 rounded text-[9px] font-bold flex items-center gap-1 transition-colors ${
+                              isCornersLinked
+                                ? "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                            }`}
+                            title={isCornersLinked ? "Sommets liés (cliquer pour délier)" : "Sommets indépendants (cliquer pour lier)"}
+                          >
+                            {isCornersLinked ? <Link size={10} /> : <Unlink size={10} />}
+                            <span>{isCornersLinked ? "Liés" : "Indépendants"}</span>
+                          </button>
+                        </div>
+
+                        {/* 4 Corners Grid */}
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {/* Top-Left */}
+                          <div className="bg-slate-50 p-1.5 rounded border border-slate-150 flex flex-col gap-1">
+                            <span className="text-[9px] font-bold text-slate-500">↖ Haut-Gauche</span>
+                            <div className="flex items-center justify-between">
+                              <button
+                                type="button"
+                                onClick={() => onUpdateBlockStyle("element-border-radius-tl", `${Math.max(0, currentRadiusTL - 4)}`)}
+                                className="w-5 h-5 flex items-center justify-center bg-white hover:bg-slate-100 border border-slate-200 rounded text-slate-700 text-xs font-bold"
+                              >
+                                -
+                              </button>
+                              <input
+                                type="number"
+                                min="0"
+                                max="200"
+                                value={currentRadiusTL}
+                                onChange={(e) => onUpdateBlockStyle("element-border-radius-tl", e.target.value)}
+                                className="w-10 text-center text-xs font-mono font-bold border-0 bg-transparent focus:bg-indigo-50 rounded outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => onUpdateBlockStyle("element-border-radius-tl", `${Math.min(200, currentRadiusTL + 4)}`)}
+                                className="w-5 h-5 flex items-center justify-center bg-white hover:bg-slate-100 border border-slate-200 rounded text-slate-700 text-xs font-bold"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Top-Right */}
+                          <div className="bg-slate-50 p-1.5 rounded border border-slate-150 flex flex-col gap-1">
+                            <span className="text-[9px] font-bold text-slate-500">↗ Haut-Droite</span>
+                            <div className="flex items-center justify-between">
+                              <button
+                                type="button"
+                                onClick={() => onUpdateBlockStyle("element-border-radius-tr", `${Math.max(0, currentRadiusTR - 4)}`)}
+                                className="w-5 h-5 flex items-center justify-center bg-white hover:bg-slate-100 border border-slate-200 rounded text-slate-700 text-xs font-bold"
+                              >
+                                -
+                              </button>
+                              <input
+                                type="number"
+                                min="0"
+                                max="200"
+                                value={currentRadiusTR}
+                                onChange={(e) => onUpdateBlockStyle("element-border-radius-tr", e.target.value)}
+                                className="w-10 text-center text-xs font-mono font-bold border-0 bg-transparent focus:bg-indigo-50 rounded outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => onUpdateBlockStyle("element-border-radius-tr", `${Math.min(200, currentRadiusTR + 4)}`)}
+                                className="w-5 h-5 flex items-center justify-center bg-white hover:bg-slate-100 border border-slate-200 rounded text-slate-700 text-xs font-bold"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Bottom-Left */}
+                          <div className="bg-slate-50 p-1.5 rounded border border-slate-150 flex flex-col gap-1">
+                            <span className="text-[9px] font-bold text-slate-500">↙ Bas-Gauche</span>
+                            <div className="flex items-center justify-between">
+                              <button
+                                type="button"
+                                onClick={() => onUpdateBlockStyle("element-border-radius-bl", `${Math.max(0, currentRadiusBL - 4)}`)}
+                                className="w-5 h-5 flex items-center justify-center bg-white hover:bg-slate-100 border border-slate-200 rounded text-slate-700 text-xs font-bold"
+                              >
+                                -
+                              </button>
+                              <input
+                                type="number"
+                                min="0"
+                                max="200"
+                                value={currentRadiusBL}
+                                onChange={(e) => onUpdateBlockStyle("element-border-radius-bl", e.target.value)}
+                                className="w-10 text-center text-xs font-mono font-bold border-0 bg-transparent focus:bg-indigo-50 rounded outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => onUpdateBlockStyle("element-border-radius-bl", `${Math.min(200, currentRadiusBL + 4)}`)}
+                                className="w-5 h-5 flex items-center justify-center bg-white hover:bg-slate-100 border border-slate-200 rounded text-slate-700 text-xs font-bold"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Bottom-Right */}
+                          <div className="bg-slate-50 p-1.5 rounded border border-slate-150 flex flex-col gap-1">
+                            <span className="text-[9px] font-bold text-slate-500">↘ Bas-Droite</span>
+                            <div className="flex items-center justify-between">
+                              <button
+                                type="button"
+                                onClick={() => onUpdateBlockStyle("element-border-radius-br", `${Math.max(0, currentRadiusBR - 4)}`)}
+                                className="w-5 h-5 flex items-center justify-center bg-white hover:bg-slate-100 border border-slate-200 rounded text-slate-700 text-xs font-bold"
+                              >
+                                -
+                              </button>
+                              <input
+                                type="number"
+                                min="0"
+                                max="200"
+                                value={currentRadiusBR}
+                                onChange={(e) => onUpdateBlockStyle("element-border-radius-br", e.target.value)}
+                                className="w-10 text-center text-xs font-mono font-bold border-0 bg-transparent focus:bg-indigo-50 rounded outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => onUpdateBlockStyle("element-border-radius-br", `${Math.min(200, currentRadiusBR + 4)}`)}
+                                className="w-5 h-5 flex items-center justify-center bg-white hover:bg-slate-100 border border-slate-200 rounded text-slate-700 text-xs font-bold"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Presets */}
+                        <div className="pt-1">
+                          <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Préréglages d'angles</span>
+                          <div className="grid grid-cols-2 gap-1 text-[9px] font-bold">
+                            <button
+                              type="button"
+                              onClick={() => onUpdateBlockStyle("element-border-radius-preset", JSON.stringify({ tl: 0, tr: 0, br: 0, bl: 0, linked: true }))}
+                              className="px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded text-slate-700 text-left transition-colors"
+                            >
+                              ■ Net (0px)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onUpdateBlockStyle("element-border-radius-preset", JSON.stringify({ tl: 16, tr: 16, br: 16, bl: 16, linked: true }))}
+                              className="px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded text-slate-700 text-left transition-colors"
+                            >
+                              ▢ Arrondi (16px)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onUpdateBlockStyle("element-border-radius-preset", JSON.stringify({ tl: 16, tr: 16, br: 0, bl: 0, linked: false }))}
+                              className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded text-left transition-colors"
+                            >
+                              ▔ Onglet Haut
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onUpdateBlockStyle("element-border-radius-preset", JSON.stringify({ tl: 24, tr: 0, br: 24, bl: 0, linked: false }))}
+                              className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded text-left transition-colors"
+                            >
+                              ◨ Diagonale
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Opacity */}
@@ -2494,7 +2448,7 @@ export default function CanvaProPanel({
                       </div>
 
                       {/* Font Stretch & Spacing options */}
-                      <div className="space-y-2.5 bg-indigo-50/50 p-3 rounded-xl border border-indigo-100/60">
+                      {false && <div className="space-y-2.5 bg-indigo-50/50 p-3 rounded-xl border border-indigo-100/60">
                         <span className="text-[10px] font-extrabold text-indigo-600 uppercase tracking-wider block mb-1 flex items-center gap-1">
                           <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse" /> 📐 Étirement de Police & Espacement
                         </span>
@@ -2572,6 +2526,7 @@ export default function CanvaProPanel({
                         </div>
                       </div>
 
+}
                       {/* Apply 30 elite pre-designed text styles with premium colors & gradients */}
                       <div>
                         <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-2 flex items-center gap-1">
@@ -2642,7 +2597,7 @@ export default function CanvaProPanel({
                 <Palette className="w-8 h-8 text-slate-400 mx-auto mb-2 animate-bounce" />
                 <p className="text-xs font-bold text-slate-700">Aucun élément sélectionné</p>
                 <p className="text-[10px] text-slate-400 mt-1 px-4 leading-relaxed">
-                  Cliquez sur n'importe quel texte, forme ou image de votre page en mode Déplacement pour débloquer sa palette de styles Canva Pro !
+                  Cliquez sur n'importe quel texte, forme ou image de votre page pour débloquer sa palette de styles et options de personnalisation !
                 </p>
               </div>
             )}

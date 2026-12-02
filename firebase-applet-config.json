@@ -1,9 +1,12 @@
 {
+  "projectId": "vendoo-dfbad",
+  "appId": "1:146132598794:web:2bf472b5317d4256a95ff3",
   "apiKey": "AIzaSyAemB1UpzVMRjdVdwPGIW9YPGSXKYUb0eY",
   "authDomain": "vendoo-dfbad.firebaseapp.com",
-  "projectId": "vendoo-dfbad",
+  "firestoreDatabaseId": "ai-studio-saisieetsignatur-20b68b71-ed15-430f-b952-98a728207d82",
   "storageBucket": "vendoo-dfbad.firebasestorage.app",
   "messagingSenderId": "146132598794",
-  "appId": "1:146132598794:web:8d6f58309d3b186aa95ff3",
-  "measurementId": "G-2CYH6VGMN2"
+  "measurementId": "",
+  "oAuthClientId": "146132598794-ib008pemttkvcmpi6sll4blip0qoutr9.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
 }

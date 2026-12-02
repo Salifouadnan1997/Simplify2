@@ -1,8 +1,10 @@
 import React, { useState, useRef } from "react";
-import { Upload, FileImage, ShieldAlert, CheckCircle2, Sparkles, Plus, Copy, ListFilter, RefreshCw } from "lucide-react";
+import { Upload, FileImage, ShieldAlert, CheckCircle2, Sparkles, Plus, Copy, ListFilter, RefreshCw, Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { DetectedField } from "../types";
-import { checkQuota, incrementQuota } from "../lib/quotaService";
+import { checkQuota, incrementUsage } from "../lib/quotaService";
+import { performLocalOcr } from "../utils/localOcr";
+import { compressAnyImportedAssetInBackground } from "../utils/documentCompressionEngine";
 
 interface OcrPanelProps {
   onInsertText: (text: string) => void;
@@ -10,10 +12,11 @@ interface OcrPanelProps {
 }
 
 export default function OcrPanel({ onInsertText, onSetTitle }: OcrPanelProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [loadingStatus, setLoadingStatus] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [extractedText, setExtractedText] = useState<string | null>(null);
   const [detectedFields, setDetectedFields] = useState<DetectedField[]>([]);
@@ -52,13 +55,15 @@ export default function OcrPanel({ onInsertText, onSetTitle }: OcrPanelProps) {
   };
 
   // Convert uploaded image to base64 and set preview
-  const processFile = (file: File) => {
+  const processFile = async (file: File) => {
     if (!file.type.startsWith("image/")) {
       setError("Seuls les formats d'image (PNG, JPG, JPEG, WEBP) sont autorisés pour la numérisation OCR.");
       return;
     }
 
     setError(null);
+    const compressed = await compressAnyImportedAssetInBackground(file, "ocr_panel").catch(() => null);
+    const workingFile = compressed?.optimizedFile || file;
     const reader = new FileReader();
     reader.onload = () => {
       setImagePreview(reader.result as string);
@@ -66,21 +71,48 @@ export default function OcrPanel({ onInsertText, onSetTitle }: OcrPanelProps) {
     reader.onerror = () => {
       setError("Erreur lors de la lecture de l'image.");
     };
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(workingFile);
   };
 
-  // Trigger OCR API via Express server
+  // Local 100% In-Browser OCR (No API, zero quota used)
+  const handleLocalOcr = async () => {
+    if (!imagePreview) return;
+
+    setIsLoading(true);
+    setError(null);
+    setLoadingStatus("Initialisation OCR local...");
+
+    try {
+      const result = await performLocalOcr(imagePreview, {
+        language: i18n.language === "ar" ? "ara+eng" : i18n.language === "es" ? "spa+eng" : i18n.language === "pt" ? "por+eng" : "fra+eng",
+        onProgress: (pct, msg) => setLoadingStatus(`${msg}`)
+      });
+
+      setExtractedText(result.text);
+      setDocType("Texte Local Reconnu");
+      setDetectedFields([]);
+    } catch (err: any) {
+      console.error(err);
+      setError(err.message || "Erreur lors de l'OCR local. Vous pouvez essayer l'analyse IA.");
+    } finally {
+      setIsLoading(false);
+      setLoadingStatus("");
+    }
+  };
+
+  // Trigger OCR API via Express server (AI Vision + Form fields)
   const handleScanImage = async () => {
     if (!imagePreview) return;
 
-    const quota = await checkQuota('ocrUsed');
+    const quota = await checkQuota('ocr');
     if (!quota.allowed) {
-      alert(quota.message || "Limite atteinte pour l'OCR. Veuillez souscrire à un forfait.");
+      window.dispatchEvent(new CustomEvent('upgradeRequested'));
       return;
     }
 
     setIsLoading(true);
     setError(null);
+    setLoadingStatus("Analyse experte IA par Gemini Vision...");
 
     try {
       const response = await fetch("/api/gemini/ocr", {
@@ -90,24 +122,43 @@ export default function OcrPanel({ onInsertText, onSetTitle }: OcrPanelProps) {
         },
         body: JSON.stringify({
           image: imagePreview,
-          mimeType: "image/png", // Server parses clean base64 format itself
+          mimeType: "image/png",
         }),
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || "Une erreur est survenue pendant l'analyse OCR.");
+        setLoadingStatus("Passage automatique à l'OCR local...");
+        const localRes = await performLocalOcr(imagePreview, {
+          language: i18n.language === "ar" ? "ara+eng" : i18n.language === "es" ? "spa+eng" : i18n.language === "pt" ? "por+eng" : "fra+eng",
+          onProgress: (_pct, msg) => setLoadingStatus(`${msg}`)
+        });
+        setExtractedText(localRes.text);
+        setDocType("Texte Reconnu");
+        setDetectedFields([]);
+        return;
       }
 
       const result = await response.json();
-      await incrementQuota('ocrUsed');
+      if (result.fallbackLocal || !result.text) {
+        setLoadingStatus("Passage automatique à l'OCR local...");
+        const localRes = await performLocalOcr(imagePreview, {
+          language: i18n.language === "ar" ? "ara+eng" : i18n.language === "es" ? "spa+eng" : i18n.language === "pt" ? "por+eng" : "fra+eng",
+          onProgress: (_pct, msg) => setLoadingStatus(`${msg}`)
+        });
+        setExtractedText(localRes.text);
+        setDocType("Texte Reconnu");
+        setDetectedFields([]);
+        return;
+      }
+
+      await incrementUsage('ocr');
       setExtractedText(result.text);
       setDocType(result.documentType);
       setDetectedFields(result.detectedFields || []);
 
       // Auto propose setting the document title to the first field or docType
       if (result.documentType) {
-        const titleField = result.detectedFields.find((f: any) => f.name.toLowerCase().includes("titre") || f.name.toLowerCase().includes("sujet"));
+        const titleField = (result.detectedFields || []).find((f: any) => f.name.toLowerCase().includes("titre") || f.name.toLowerCase().includes("sujet"));
         if (titleField && titleField.value) {
           onSetTitle(`${result.documentType} - ${titleField.value}`);
         } else {
@@ -115,10 +166,21 @@ export default function OcrPanel({ onInsertText, onSetTitle }: OcrPanelProps) {
         }
       }
     } catch (err: any) {
-      console.error(err);
-      setError(err.message || "Impossible de numériser le document. Vérifiez votre connexion.");
+      try {
+        const localRes = await performLocalOcr(imagePreview, {
+          language: i18n.language === "ar" ? "ara+eng" : i18n.language === "es" ? "spa+eng" : i18n.language === "pt" ? "por+eng" : "fra+eng",
+          onProgress: (_pct, msg) => setLoadingStatus(`${msg}`)
+        });
+        setExtractedText(localRes.text);
+        setDocType("Texte Reconnu");
+        setDetectedFields([]);
+      } catch (fallbackErr: any) {
+        console.error(fallbackErr);
+        setError(fallbackErr.message || "Impossible de numériser le document.");
+      }
     } finally {
       setIsLoading(false);
+      setLoadingStatus("");
     }
   };
 
@@ -146,10 +208,10 @@ export default function OcrPanel({ onInsertText, onSetTitle }: OcrPanelProps) {
       <div>
         <h3 className="text-sm font-bold text-slate-950 uppercase tracking-tight flex items-center">
           <Sparkles className="mr-2 text-blue-600" size={16} />
-          Numérisation et OCR Intelligent
+          Numérisation & Saisie OCR
         </h3>
         <p className="text-[10px] text-slate-500 mt-1 uppercase tracking-wide">
-          Importez une capture d'écran, une photo de contrat ou une facture. Simplify transcrira le texte et extraira automatiquement les métadonnées.
+          Choisissez l'OCR local instantané (100% dans le navigateur, gratuit et illimité) ou l'analyse experte par IA.
         </p>
       </div>
 
@@ -196,7 +258,7 @@ export default function OcrPanel({ onInsertText, onSetTitle }: OcrPanelProps) {
               <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
                 <button
                   onClick={handleReset}
-                  className="px-3 py-1.5 bg-white text-slate-800 rounded-sm text-[10px] font-bold uppercase tracking-wider shadow-md hover:bg-slate-100"
+                  className="px-3 py-1.5 bg-white text-slate-800 rounded-sm text-[10px] font-bold uppercase tracking-wider shadow-md hover:bg-slate-100 cursor-pointer"
                 >
                   Remplacer l'image
                 </button>
@@ -205,13 +267,25 @@ export default function OcrPanel({ onInsertText, onSetTitle }: OcrPanelProps) {
           </div>
 
           {!extractedText && !isLoading && (
-            <button
-              onClick={handleScanImage}
-              className="w-full py-2 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-sm text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-2 shadow-sm transition-all border-b border-blue-800"
-            >
-              <Sparkles size={14} />
-              <span>Lancer l'analyse OCR</span>
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleLocalOcr}
+                className="py-2.5 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-sm text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1.5 shadow-sm transition-all border-b border-emerald-800 cursor-pointer"
+              >
+                <Zap size={14} />
+                <span>OCR Local (Gratuit & Rapide)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleScanImage}
+                className="py-2.5 px-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-sm text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1.5 shadow-sm transition-all border-b border-blue-800 cursor-pointer"
+              >
+                <Sparkles size={14} />
+                <span>Analyse IA (Champs & Structure)</span>
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -221,8 +295,12 @@ export default function OcrPanel({ onInsertText, onSetTitle }: OcrPanelProps) {
         <div className="flex flex-col items-center justify-center py-12 space-y-4 border border-slate-200 bg-slate-50/80 rounded-sm">
           <RefreshCw className="text-blue-600 animate-spin" size={28} />
           <div className="text-center px-4">
-            <p className="text-xs font-bold text-slate-800 uppercase tracking-wider">Transcription intelligente...</p>
-            <p className="text-[10px] text-slate-400 mt-1 font-mono uppercase">Simplify extrait la structure, le texte et identifie les métadonnées professionnelles.</p>
+            <p className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+              {loadingStatus || "Traitement en cours..."}
+            </p>
+            <p className="text-[10px] text-slate-400 mt-1 font-mono uppercase">
+              Extraction des caractères et structuration directe sur votre document.
+            </p>
           </div>
         </div>
       )}
@@ -271,7 +349,7 @@ export default function OcrPanel({ onInsertText, onSetTitle }: OcrPanelProps) {
 
           {/* Full transcribed text block */}
           <div className="space-y-2">
-            <span className="text-[10px] font-bold text-slate-700 uppercase tracking-wider">Texte Brut Transcrit</span>
+            <span className="text-[10px] font-bold text-slate-700 uppercase tracking-wider">Texte Transcrit</span>
             <div className="max-h-[200px] overflow-y-auto bg-slate-950 text-slate-200 p-4 rounded-sm text-xs font-mono leading-relaxed shadow-inner border border-slate-800">
               {extractedText}
             </div>
@@ -280,15 +358,17 @@ export default function OcrPanel({ onInsertText, onSetTitle }: OcrPanelProps) {
           {/* Integration controls */}
           <div className="flex gap-2">
             <button
+              type="button"
               onClick={handleInsertAllText}
-              className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-sm text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1.5 shadow-sm border-b border-blue-800"
+              className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-sm text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1.5 shadow-sm border-b border-blue-800 cursor-pointer"
             >
               <Plus size={14} />
               <span>Injecter dans l'éditeur</span>
             </button>
             <button
+              type="button"
               onClick={handleReset}
-              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-sm text-xs font-bold uppercase tracking-wider border border-slate-200"
+              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-sm text-xs font-bold uppercase tracking-wider border border-slate-200 cursor-pointer"
             >
               Nouveau Scan
             </button>

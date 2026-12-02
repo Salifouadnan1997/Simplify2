@@ -1,6 +1,9 @@
 import React, { useState, useRef, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { Table, Download, FilePlus, Loader2, Sparkles, AlertCircle, Upload, X, Calculator, Plus, Check, Sigma } from "lucide-react";
 import { evaluateCell, exportTableToCSV, validateTableCell, idxToColStr, buildTotalOrAverageRow, evaluateTableCellDisplay } from "../utils/tableUtils";
+import { compressAnyImportedAssetInBackground } from "../utils/documentCompressionEngine";
+import { buildXlsxBuffer } from "../lib/excelWorkbook";
 
 interface TableExtractorPanelProps {
   documentContent: string;
@@ -8,6 +11,7 @@ interface TableExtractorPanelProps {
 }
 
 export default function TableExtractorPanel({ documentContent, onInsertContent }: TableExtractorPanelProps) {
+  const { t } = useTranslation();
   const [extractedData, setExtractedData] = useState<any[] | null>(null);
   const [headers, setHeaders] = useState<string[]>([]);
   const [rows, setRows] = useState<string[][]>([]);
@@ -37,18 +41,21 @@ export default function TableExtractorPanel({ documentContent, onInsertContent }
     setRows(parsedRows);
   }, [extractedData]);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
 
     const validTypes = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
-    if (!validTypes.includes(file.type)) {
-      setError("Format de fichier non supporté. Veuillez utiliser un PDF ou une image (JPEG, PNG).");
+    if (!validTypes.includes(rawFile.type)) {
+      setError(t("tableExtractor.errUnsupportedFile"));
       return;
     }
 
+    const compressed = await compressAnyImportedAssetInBackground(rawFile, "table_extractor").catch(() => null);
+    const file = compressed?.processedFile || rawFile;
+
     if (file.size > 5 * 1024 * 1024) {
-      setError("Le fichier est trop volumineux (max 5 MB).");
+      setError(t("tableExtractor.errFileTooLarge"));
       return;
     }
 
@@ -70,7 +77,7 @@ export default function TableExtractorPanel({ documentContent, onInsertContent }
 
   const handleExtract = async () => {
     if (!documentContent.trim() && !selectedFile) {
-      setError("Veuillez fournir du texte dans le document ou importer un fichier à analyser.");
+      setError(t("tableExtractor.errNoInput"));
       return;
     }
 
@@ -93,20 +100,20 @@ export default function TableExtractorPanel({ documentContent, onInsertContent }
       });
 
       if (!response.ok) {
-        throw new Error("Erreur lors de l'extraction des données.");
+        throw new Error(t("tableExtractor.errExtractionFailed"));
       }
 
       const { data } = await response.json();
       
       if (!data || data.length === 0) {
-        setError("Aucune donnée structurée n'a pu être trouvée.");
+        setError(t("tableExtractor.errNoStructuredData"));
         setExtractedData(null);
       } else {
         setExtractedData(data);
       }
     } catch (err: any) {
       console.error(err);
-      setError(err.message || "Une erreur est survenue.");
+      setError(err.message || t("tableExtractor.errGeneric"));
     } finally {
       setIsLoading(false);
     }
@@ -143,7 +150,7 @@ export default function TableExtractorPanel({ documentContent, onInsertContent }
     
     if (totalRowIdx === -1) {
       // Append a total row
-      const newRow = headers.map((_, cIdx) => cIdx === 0 ? "Total Général" : "");
+      const newRow = headers.map((_, cIdx) => cIdx === 0 ? t("tableExtractor.totalGeneralLabel") : "");
       updatedRows.push(newRow);
       totalRowIdx = updatedRows.length - 1;
     }
@@ -162,6 +169,39 @@ export default function TableExtractorPanel({ documentContent, onInsertContent }
       }
     }
     setRows(updatedRows);
+  };
+
+  const handleDownloadXLSX = async () => {
+    if (headers.length === 0 || rows.length === 0) return;
+
+    try {
+      const evalRows = rows.map((row, rIdx) =>
+        row.map((cell, cIdx) => evaluateTableCellDisplay(cell, rIdx, cIdx, rows))
+      );
+
+      const allData = [headers, ...evalRows];
+      const excelBuffer = await buildXlsxBuffer([
+        {
+          name: t("tableExtractor.sheetName"),
+          rows: allData,
+          autoColumnWidth: true,
+        },
+      ]);
+      const blob = new Blob([excelBuffer as BlobPart], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute("download", "donnees_extraites_tableau.xlsx");
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) {
+      console.error("Erreur lors de l'export XLSX:", e);
+    }
   };
 
   const handleDownloadCSV = () => {
@@ -187,13 +227,13 @@ export default function TableExtractorPanel({ documentContent, onInsertContent }
     <div className="h-full flex flex-col bg-slate-50 overflow-hidden">
       <div className="p-4 bg-white border-b border-slate-200 flex items-center space-x-2 shrink-0">
         <Table className="text-blue-600" size={20} />
-        <h2 className="font-bold text-slate-800">Extraction & Calculs de Tableaux</h2>
+        <h2 className="font-bold text-slate-800">{t("tableExtractor.headerTitle")}</h2>
       </div>
 
       <div className="p-4 flex-1 overflow-y-auto space-y-6">
         <div>
           <p className="text-sm text-slate-600 mb-4">
-            Utilisez l'IA pour extraire automatiquement les tableaux de vos documents, puis appliquez des formules mathématiques (Somme, Moyenne, Soustraction) avec calcul en temps réel.
+            {t("tableExtractor.introDesc")}
           </p>
           
           <div className="flex flex-col space-y-3 mb-4">
@@ -210,7 +250,7 @@ export default function TableExtractorPanel({ documentContent, onInsertContent }
                 className="w-full flex justify-center items-center space-x-2 bg-white border-2 border-dashed border-slate-300 hover:border-blue-400 text-slate-600 p-3 rounded-md font-medium transition-colors cursor-pointer"
               >
                 <Upload size={18} />
-                <span>Importer un document à analyser (PDF, Image)</span>
+                <span>{t("tableExtractor.importFileBtn")}</span>
               </button>
             ) : (
               <div className="w-full flex justify-between items-center bg-blue-50 border border-blue-200 text-blue-700 p-3 rounded-md">
@@ -235,12 +275,12 @@ export default function TableExtractorPanel({ documentContent, onInsertContent }
               {isLoading ? (
                 <>
                   <Loader2 size={18} className="animate-spin" />
-                  <span>Analyse du document en cours...</span>
+                  <span>{t("tableExtractor.analyzing")}</span>
                 </>
               ) : (
                 <>
                   <Sparkles size={18} />
-                  <span>Extraire les données sous forme de tableau</span>
+                  <span>{t("tableExtractor.extractBtn")}</span>
                 </>
               )}
             </button>
@@ -258,18 +298,18 @@ export default function TableExtractorPanel({ documentContent, onInsertContent }
           <div className="space-y-4">
             <div className="flex flex-col space-y-2 sm:flex-row sm:space-y-0 sm:space-x-2">
               <button
-                onClick={handleDownloadCSV}
+                onClick={handleDownloadXLSX}
                 className="flex-1 flex justify-center items-center space-x-2 bg-green-700 hover:bg-green-800 text-white p-2.5 rounded-lg font-bold text-xs transition-all shadow-sm cursor-pointer"
               >
                 <Download size={15} />
-                <span>Exporter vers Excel (.CSV)</span>
+                <span>{t("tableExtractor.exportXlsx")}</span>
               </button>
               <button
                 onClick={handleInsertMarkdown}
                 className="flex-1 flex justify-center items-center space-x-2 bg-slate-800 hover:bg-slate-900 text-white p-2.5 rounded-lg font-bold text-xs transition-all shadow-sm cursor-pointer"
               >
                 <FilePlus size={15} />
-                <span>Insérer dans le Document</span>
+                <span>{t("tableExtractor.insertInDoc")}</span>
               </button>
             </div>
 
@@ -278,7 +318,7 @@ export default function TableExtractorPanel({ documentContent, onInsertContent }
               <div className="flex items-center justify-between text-xs font-bold text-indigo-900">
                 <span className="flex items-center gap-1.5">
                   <Calculator size={16} className="text-indigo-600" />
-                  Formules Automatiques & Totaux :
+                  {t("tableExtractor.formulasHeading")}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -287,22 +327,22 @@ export default function TableExtractorPanel({ documentContent, onInsertContent }
                   className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
                 >
                   <Sigma size={13} />
-                  <span>+ Ligne Total (=SOMME)</span>
+                  <span>{t("tableExtractor.addTotalRowBtn")}</span>
                 </button>
                 <button
                   onClick={handleAddTotalAllColsRow}
                   className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
-                  title="Calculer la somme de toutes les colonnes"
+                  title={t("tableExtractor.sumAllColsTitle")}
                 >
                   <Sigma size={13} />
-                  <span>Somme des Colonnes (=SOMME)</span>
+                  <span>{t("tableExtractor.sumAllColsBtn")}</span>
                 </button>
                 <button
                   onClick={() => handleAddTotalRow("MOYENNE")}
                   className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-md transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
                 >
                   <Calculator size={13} />
-                  <span>+ Ligne Moyenne (=MOYENNE)</span>
+                  <span>{t("tableExtractor.addAvgRowBtn")}</span>
                 </button>
               </div>
             </div>
@@ -330,10 +370,10 @@ export default function TableExtractorPanel({ documentContent, onInsertContent }
                             onChange={(e) => applyColumnFormula(colIdx, e.target.value as any)}
                             className="text-[10px] bg-white border border-slate-300 rounded px-1 py-0.5 text-slate-700 font-semibold outline-none cursor-pointer"
                           >
-                            <option value="none">Formule: Aucune</option>
-                            <option value="somme">∑ SOMME</option>
-                            <option value="moyenne">x̄ MOYENNE</option>
-                            <option value="soustraction">- SOUSTRACTION</option>
+                            <option value="none">{t("tableExtractor.formulaNone")}</option>
+                            <option value="somme">{t("tableExtractor.formulaSum")}</option>
+                            <option value="moyenne">{t("tableExtractor.formulaAvg")}</option>
+                            <option value="soustraction">{t("tableExtractor.formulaSub")}</option>
                           </select>
                         </div>
                       </th>
@@ -366,7 +406,7 @@ export default function TableExtractorPanel({ documentContent, onInsertContent }
                               />
                               {cell.trim().startsWith("=") && (
                                 <div className="text-[10px] font-mono font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded flex items-center justify-between mt-0.5">
-                                  <span className="text-[8px] text-indigo-500">Calcul:</span>
+                                  <span className="text-[8px] text-indigo-500">{t("tableExtractor.calcLabel")}</span>
                                   <span>{evaluateCell(cell, rows)}</span>
                                 </div>
                               )}
@@ -374,12 +414,12 @@ export default function TableExtractorPanel({ documentContent, onInsertContent }
                                 valRes.isValid ? (
                                   <div className="text-[9px] font-mono font-bold text-emerald-800 flex items-center gap-1 mt-0.5">
                                     <Check size={11} className="text-emerald-600" />
-                                    <span>Total Validé ({valRes.cellVal})</span>
+                                    <span>{t("tableExtractor.totalValidated", { val: valRes.cellVal })}</span>
                                   </div>
                                 ) : (
                                   <div className="text-[9px] font-mono font-extrabold text-amber-900 bg-amber-200/90 px-1 py-0.5 rounded flex items-center justify-between mt-0.5 border border-amber-300">
-                                    <span>⚠️ Écart</span>
-                                    <span>Attendu: {valRes.expectedSum}</span>
+                                    <span>{t("tableExtractor.discrepancyLabel")}</span>
+                                    <span>{t("tableExtractor.expectedLabel", { val: valRes.expectedSum })}</span>
                                   </div>
                                 )
                               )}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { SmartDocument, DocumentElement } from "../types";
 import { Lock, Unlock, AlignLeft, AlignCenter, AlignRight, AlignStartVertical, AlignCenterVertical, AlignEndVertical, Maximize, Ruler } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 interface DimensionsPanelProps {
   document: SmartDocument;
@@ -12,6 +13,7 @@ const PAGE_WIDTH_PX = 794;
 const PAGE_HEIGHT_PX = 1123;
 
 export function DimensionsPanel({ document, selectedElementId, onChangeDocument }: DimensionsPanelProps) {
+  const { t } = useTranslation();
   const [localWidth, setLocalWidth] = useState<string>("");
   const [localHeight, setLocalHeight] = useState<string>("");
   const [localX, setLocalX] = useState<string>("");
@@ -37,7 +39,7 @@ export function DimensionsPanel({ document, selectedElementId, onChangeDocument 
     return (
       <div className="p-4 text-center text-slate-500 text-sm">
         <Ruler className="mx-auto mb-2 opacity-50" size={24} />
-        <p>Sélectionnez un élément pour modifier ses dimensions.</p>
+        <p>{t("dimensionsPanel.selectPrompt")}</p>
       </div>
     );
   }
@@ -200,12 +202,12 @@ const fitToPage = () => {
       <div>
         <h3 className="text-xs font-bold text-slate-900 tracking-tight mb-3 uppercase flex items-center gap-2">
           <Ruler size={14} className="text-blue-500" />
-          Dimensions (px)
+          {t("dimensionsPanel.dimensionsHeading")}
         </h3>
         
         <div className="flex items-center gap-3">
           <div className="flex-1 space-y-1">
-            <label className="text-[10px] font-bold text-slate-500 uppercase">Largeur</label>
+            <label className="text-[10px] font-bold text-slate-500 uppercase">{t("dimensionsPanel.widthLabel")}</label>
             <input
               type="number"
               value={localWidth}
@@ -216,14 +218,14 @@ const fitToPage = () => {
           
           <button 
             onClick={toggleLock}
-            className={`mt-4 p-1.5 rounded-md transition-colors \${isLocked ? 'bg-blue-50 text-blue-600' : 'bg-slate-50 text-slate-400'}`}
-            title={isLocked ? "Proportions verrouillées" : "Proportions déverrouillées"}
+            className={`mt-4 p-1.5 rounded-md transition-colors ${isLocked ? 'bg-blue-50 text-blue-600' : 'bg-slate-50 text-slate-400'}`}
+            title={isLocked ? t("dimensionsPanel.lockTitle") : t("dimensionsPanel.unlockTitle")}
           >
             {isLocked ? <Lock size={14} /> : <Unlock size={14} />}
           </button>
 
           <div className="flex-1 space-y-1">
-            <label className="text-[10px] font-bold text-slate-500 uppercase">Hauteur</label>
+            <label className="text-[10px] font-bold text-slate-500 uppercase">{t("dimensionsPanel.heightLabel")}</label>
             <input
               type="number"
               value={localHeight}
@@ -235,7 +237,7 @@ const fitToPage = () => {
 
         {isScaledUp && (
           <div className="mt-2 p-2 bg-amber-50 text-amber-700 text-[10px] font-semibold rounded border border-amber-200">
-            ⚠️ Cette image a été fortement agrandie et risque de perdre en qualité à l'impression.
+            {t("dimensionsPanel.upscaleWarning")}
           </div>
         )}
 
@@ -248,22 +250,22 @@ const fitToPage = () => {
         
         <div className="mt-2 grid grid-cols-2 gap-2">
           <button onClick={fitToPage} className="px-2 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded border border-blue-200 text-[10px] font-bold flex items-center justify-center gap-1">
-            <Maximize size={12} /> Adapter
+            <Maximize size={12} /> {t("dimensionsPanel.fitBtn")}
           </button>
           <button onClick={fillPage} className="px-2 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded border border-indigo-200 text-[10px] font-bold flex items-center justify-center gap-1">
-            Remplir page
+            {t("dimensionsPanel.fillPageBtn")}
           </button>
         </div>
       </div>
 
       <div className="pt-4 border-t border-slate-100">
         <h3 className="text-xs font-bold text-slate-900 tracking-tight mb-3 uppercase">
-          Position (px)
+          {t("dimensionsPanel.positionHeading")}
         </h3>
         
         <div className="flex items-center gap-3 mb-4">
           <div className="flex-1 space-y-1">
-            <label className="text-[10px] font-bold text-slate-500 uppercase">X (Gauche)</label>
+            <label className="text-[10px] font-bold text-slate-500 uppercase">{t("dimensionsPanel.xLabel")}</label>
             <input
               type="number"
               value={localX}
@@ -272,7 +274,7 @@ const fitToPage = () => {
             />
           </div>
           <div className="flex-1 space-y-1">
-            <label className="text-[10px] font-bold text-slate-500 uppercase">Y (Haut)</label>
+            <label className="text-[10px] font-bold text-slate-500 uppercase">{t("dimensionsPanel.yLabel")}</label>
             <input
               type="number"
               value={localY}
@@ -283,7 +285,7 @@ const fitToPage = () => {
         </div>
 
         <div className="space-y-2">
-          <label className="text-[10px] font-bold text-slate-500 uppercase">Alignement Rapide</label>
+          <label className="text-[10px] font-bold text-slate-500 uppercase">{t("dimensionsPanel.quickAlignLabel")}</label>
           <div className="flex items-center gap-1">
             <button onClick={() => align('left')} className="p-1.5 bg-slate-100 hover:bg-slate-200 rounded text-slate-600 flex-1 flex justify-center"><AlignLeft size={14} /></button>
             <button onClick={() => align('center-h')} className="p-1.5 bg-slate-100 hover:bg-slate-200 rounded text-slate-600 flex-1 flex justify-center"><AlignCenter size={14} /></button>
@@ -295,7 +297,7 @@ const fitToPage = () => {
             <button onClick={() => align('bottom')} className="p-1.5 bg-slate-100 hover:bg-slate-200 rounded text-slate-600 flex-1 flex justify-center"><AlignEndVertical size={14} /></button>
           </div>
           <button onClick={() => align('center-page')} className="w-full mt-1 px-2 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded text-[10px] font-bold uppercase tracking-wider">
-            Centrer sur la page
+            {t("dimensionsPanel.centerPageBtn")}
           </button>
         </div>
       </div>

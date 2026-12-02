@@ -1,5 +1,6 @@
 import { parseVoiceCommands } from "./voiceCommandParser";
 import { executeVoiceActions } from "./voiceExecutor";
+import { cleanTextForTts } from "../utils/ttsSanitizer";
 
 declare global {
   interface Window {
@@ -8,19 +9,67 @@ declare global {
   }
 }
 
-const removeOverlap = (accumulated: string, incoming: string): string => {
-  const stripPunctuation = (str: string) => str.replace(/[.,;!?]/g, "");
-  const accWords = stripPunctuation(accumulated).trim().toLowerCase().split(/\s+/);
-  const incWords = stripPunctuation(incoming).trim().toLowerCase().split(/\s+/);
+const normalizeWordForCompare = (w: string): string =>
+  w
+    .toLowerCase()
+    .replace(/['’`]/g, "'")
+    .replace(/[.,;!?:"«»()[\]{}]/g, "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
 
-  
-  if (accWords.length === 0 || incWords.length === 0 || accumulated.trim() === "" || incoming.trim() === "") {
-    return incoming;
+const deduplicateRepeatedPhrases = (text: string): string => {
+  if (!text || !text.trim()) return text;
+  const words = text.trim().split(/\s+/);
+  if (words.length < 2) return text;
+
+  // Collapse consecutive repeated n-grams (from 8 words down to 1 word)
+  let cleaned = [...words];
+  for (let ngramLen = Math.min(8, Math.floor(cleaned.length / 2)); ngramLen >= 1; ngramLen--) {
+    let i = 0;
+    const nextPass: string[] = [];
+    while (i < cleaned.length) {
+      if (i + 2 * ngramLen <= cleaned.length) {
+        let isRepeat = true;
+        for (let k = 0; k < ngramLen; k++) {
+          if (normalizeWordForCompare(cleaned[i + k]) !== normalizeWordForCompare(cleaned[i + ngramLen + k])) {
+            isRepeat = false;
+            break;
+          }
+        }
+        if (isRepeat) {
+          // Skip the first occurrence so if the second occurrence continues the sentence, it flows naturally
+          i += ngramLen;
+          continue;
+        }
+      }
+      nextPass.push(cleaned[i]);
+      i++;
+    }
+    cleaned = nextPass;
   }
-  
+  return cleaned.join(" ");
+};
+
+const removeOverlap = (accumulated: string, incoming: string): string => {
+  if (!accumulated || !accumulated.trim() || !incoming || !incoming.trim()) {
+    return deduplicateRepeatedPhrases(incoming);
+  }
+
+  const cleanIncoming = deduplicateRepeatedPhrases(incoming);
+  const accRawWords = accumulated.trim().split(/\s+/);
+  const incRawWords = cleanIncoming.trim().split(/\s+/);
+  const accWords = accRawWords.map(normalizeWordForCompare).filter(Boolean);
+  const incWords = incRawWords.map(normalizeWordForCompare).filter(Boolean);
+
+  if (accWords.length === 0 || incWords.length === 0) {
+    return cleanIncoming;
+  }
+
+  // 1. Exact suffix-of-accumulated to prefix-of-incoming overlap
   let maxOverlap = 0;
   const maxPossibleOverlap = Math.min(accWords.length, incWords.length);
-  
+
   for (let len = 1; len <= maxPossibleOverlap; len++) {
     let match = true;
     for (let i = 0; i < len; i++) {
@@ -35,13 +84,19 @@ const removeOverlap = (accumulated: string, incoming: string): string => {
       maxOverlap = len;
     }
   }
-  
+
   if (maxOverlap > 0) {
-    const originalIncWords = incoming.trim().split(/\s+/);
-    return originalIncWords.slice(maxOverlap).join(' ');
+    return incRawWords.slice(maxOverlap).join(" ");
   }
-  
-  return incoming;
+
+  // 2. Check if incoming is completely contained at the end of accumulated
+  const normAcc = accWords.join(" ");
+  const normInc = incWords.join(" ");
+  if (normAcc.endsWith(normInc)) {
+    return "";
+  }
+
+  return cleanIncoming;
 };
 
 class VoiceService {
@@ -51,14 +106,18 @@ class VoiceService {
   private currentLang: string = "fr-FR";
   private lastProcessedIndex: number = -1;
   private processedFinalIndices: Set<number> = new Set();
-  private interimFlushTimer: NodeJS.Timeout | null = null;
+  private pendingInterimText: string = "";
   private processingQueue: Promise<void> = Promise.resolve();
   private recentFinalTranscripts: { text: string; time: number }[] = [];
   private accumulatedSessionText: string = "";
   private engineState: "IDLE" | "STARTING" | "LISTENING" | "STOPPING" = "IDLE";
 
   private isDuplicateTranscript(transcript: string): boolean {
-    const norm = transcript.toLowerCase().replace(/\s+/g, " ").trim();
+    const norm = transcript
+      .split(/\s+/)
+      .map(normalizeWordForCompare)
+      .filter(Boolean)
+      .join(" ");
     if (!norm) return true;
 
     const now = Date.now();
@@ -86,7 +145,7 @@ class VoiceService {
     this.initRecognition();
   }
 
-    private processFinalText(transcript: string) {
+  private processFinalText(transcript: string) {
     if (!transcript) return;
     this.processingQueue = this.processingQueue.then(async () => {
       try {
@@ -103,7 +162,7 @@ class VoiceService {
             .replace(/\b(ils|elles)\s+son\b/gi, (match, p1) => p1 + " sont")
             .replace(/\b(ou\s+est|ou\s+sont|ou\s+allez|ou\s+vas)\b/gi, (match) => match.replace("ou", "où"));
             
-        fastFallback = fastFallback.replace(/\b(\w+)\s+\1\b/gi, "$1");
+        fastFallback = deduplicateRepeatedPhrases(fastFallback);
         
         console.log("[VOICE FINAL TEXT EXECUTING]", fastFallback);
         const actions = parseVoiceCommands(fastFallback, this.currentLang);
@@ -113,8 +172,6 @@ class VoiceService {
       }
     });
   }
-
-  
 
   private initRecognition() {
     const SpeechRecognitionAPI =
@@ -136,7 +193,8 @@ class VoiceService {
         this.sessionCount++;
         this.lastProcessedIndex = -1;
         this.processedFinalIndices.clear();
-        this.accumulatedSessionText = "";
+        this.pendingInterimText = "";
+        // Keep accumulatedSessionText across automatic session restarts so overlaps are always stripped
         console.log(`[VOICE START] session #${this.sessionCount} active, state=LISTENING`);
         if (this.onStateChangeCallback) {
           this.onStateChangeCallback(true);
@@ -144,10 +202,8 @@ class VoiceService {
       };
 
       this.recognition.onresult = (event: any) => {
-        
-        
-        console.log("[VOICE RESULT INDEX]", event.resultIndex);
-        
+        let latestInterim = "";
+
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const result = event.results[i];
           if (!result) continue;
@@ -156,7 +212,7 @@ class VoiceService {
           const isFinal = result.isFinal;
 
           if (isFinal) {
-            console.log("[VOICE RESULT FINAL] index:", i);
+            this.pendingInterimText = "";
             if (this.onInterimCallback) {
               this.onInterimCallback("");
             }
@@ -166,51 +222,26 @@ class VoiceService {
 
               if (rawTranscript && rawTranscript.trim()) {
                 let transcript = rawTranscript.trim();
-                const recentText = this.accumulatedSessionText.slice(-300);
+                const recentText = this.accumulatedSessionText.slice(-400);
                 transcript = removeOverlap(recentText, transcript);
 
-                if (transcript.trim()) {
-                  this.accumulatedSessionText += (this.accumulatedSessionText ? " " : "") + transcript;
+                if (transcript.trim() && !this.isDuplicateTranscript(transcript)) {
+                  this.accumulatedSessionText = (
+                    (this.accumulatedSessionText ? this.accumulatedSessionText + " " : "") + transcript
+                  ).slice(-1200);
                   this.processFinalText(transcript);
                 }
               }
-            } else {
-              console.log("[VOICE RESULT FINAL ALREADY PROCESSED] index:", i);
             }
           } else {
-            console.log("[VOICE INTERIM TEXT] index:", i, "text:", rawTranscript);
-            if (this.onInterimCallback) {
-              this.onInterimCallback(rawTranscript);
-            }
-            if (/(?:\b|\s|^)(?:symbol|symbole|symboles|symbo|simbol|simbole)s?(?:\b|\s|$)/i.test(rawTranscript.trim())) { 
-               window.dispatchEvent(new CustomEvent("voice-punctuation"));
-            }
-            
-            
-            if (this.interimFlushTimer) clearTimeout(this.interimFlushTimer);
-            if (rawTranscript && rawTranscript.trim()) {
-                this.interimFlushTimer = setTimeout(() => {
-                    if (this.isListening && this.engineState === "LISTENING") {
-                        console.log("[VOICE] Forcing finalization due to silence, text:", rawTranscript);
-                        if (!this.processedFinalIndices.has(i)) {
-                            // Don't mark as processed, let the real isFinal do it?
-                            // No, if we flush it, we SHOULD let real isFinal handle the duplication with removeOverlap.
-                            // Actually, in voiceService, accumulatedSessionText handles overlap.
-                            let transcript = rawTranscript.trim();
-                            const recentText = this.accumulatedSessionText.slice(-300);
-                            transcript = removeOverlap(recentText, transcript);
+            latestInterim += rawTranscript;
+          }
+        }
 
-                            if (transcript.trim()) {
-                                this.accumulatedSessionText += (this.accumulatedSessionText ? " " : "") + transcript;
-                                this.processFinalText(transcript);
-                            }
-                            if (this.onInterimCallback) this.onInterimCallback("");
-                        }
-                    }
-                }, 1000);
-            }
-
-            
+        if (latestInterim.trim()) {
+          this.pendingInterimText = latestInterim.trim();
+          if (this.onInterimCallback) {
+            this.onInterimCallback(latestInterim);
           }
         }
       };
@@ -263,6 +294,23 @@ class VoiceService {
 
       this.recognition.onend = () => {
         console.log("[VOICE END] fired, isListening:", this.isListening, "engineState:", this.engineState);
+        // If the browser closed the session while an unfinalized interim transcript remained, flush it once cleanly
+        if (this.pendingInterimText.trim()) {
+          const leftover = this.pendingInterimText.trim();
+          this.pendingInterimText = "";
+          if (this.onInterimCallback) {
+            this.onInterimCallback("");
+          }
+          const recentText = this.accumulatedSessionText.slice(-400);
+          const cleaned = removeOverlap(recentText, leftover);
+          if (cleaned.trim() && !this.isDuplicateTranscript(cleaned)) {
+            this.accumulatedSessionText = (
+              (this.accumulatedSessionText ? this.accumulatedSessionText + " " : "") + cleaned
+            ).slice(-1200);
+            this.processFinalText(cleaned);
+          }
+        }
+
         this.engineState = "IDLE";
         this.lastProcessedIndex = -1;
         this.processedFinalIndices.clear();
@@ -424,8 +472,8 @@ class VoiceService {
     if (this.recognition) {
       this.engineState = "STOPPING";
       try {
-        if (this.interimFlushTimer) clearTimeout(this.interimFlushTimer);
-      this.recognition.stop();
+        this.pendingInterimText = "";
+        this.recognition.stop();
       } catch (_) {}
     }
     if (this.onStateChangeCallback) {
@@ -452,7 +500,7 @@ class VoiceService {
       this.onChunkSpeakCallback = onChunk;
   }
   private currentUtterance: SpeechSynthesisUtterance | null = null;
-  private utteranceQueue: string[] = [];
+  private utteranceQueue: { text: string; lang: string }[] = [];
   public currentVolume: number = 1.0;
   public currentRate: number = 1.0;
 
@@ -460,7 +508,8 @@ class VoiceService {
       this.currentRate = rate;
       if (this.speakState === 'playing' && this.currentUtterance) {
           const text = this.currentUtterance.text;
-          this.utteranceQueue.unshift(text);
+          const lang = this.currentUtterance.lang;
+          this.utteranceQueue.unshift({ text, lang });
           this.currentUtterance = null;
           window.speechSynthesis.cancel();
           setTimeout(() => {
@@ -478,12 +527,10 @@ class VoiceService {
   public setVolume(volume: number) {
     this.currentVolume = Math.max(0, Math.min(1, volume));
     if (this.speakState === 'playing' && this.currentUtterance) {
-        // Re-apply volume for next utterance to be safe, cancel current to restart it.
         const text = this.currentUtterance.text;
-        this.utteranceQueue.unshift(text);
+        const lang = this.currentUtterance.lang;
+        this.utteranceQueue.unshift({ text, lang });
         window.speechSynthesis.cancel();
-        // It will automatically trigger onerror/onend which we handle.
-        // But cancel() is synchronous, so we immediately restart here.
         this.playNextUtterance();
     }
   }
@@ -505,7 +552,7 @@ class VoiceService {
   public pauseSpeaking() {
       if (typeof window !== "undefined" && window.speechSynthesis) {
           if (this.currentUtterance && this.speakState === 'playing') {
-              this.utteranceQueue.unshift(this.currentUtterance.text);
+              this.utteranceQueue.unshift({ text: this.currentUtterance.text, lang: this.currentUtterance.lang });
           }
           this.setSpeakState('paused'); // Set state before cancel so onerror ignores it
           window.speechSynthesis.cancel();
@@ -526,28 +573,73 @@ class VoiceService {
     if (typeof window === "undefined" || !window.speechSynthesis) return;
     this.stopSpeaking();
     
-    const temp = document.createElement("div");
-    
-    // Remplacement spécifique pour une meilleure intonation
-    // Titres: Point pour une pause marquée
-    // Paragraphes: Point pour une pause normale
-    // Listes: Virgule pour une courte pause entre les éléments
-    let processedText = text
-        .replace(/<\/(h[1-6])>/gi, '. ')
-        .replace(/<\/(div|p)>/gi, '. ')
-        .replace(/<\/(li)>/gi, ', ')
-        .replace(/<br[^>]*>/gi, '. ');
-        
-    temp.innerHTML = processedText;
-    let cleanText = temp.textContent || temp.innerText || "";
-    
-    // Nettoyage des espaces
-    cleanText = cleanText.replace(/\s+/g, ' ').trim();
-    if (!cleanText) return;
+    // Sanitize text completely: strip HTML, bullet characters, repeated dots
+    const cleanText = cleanTextForTts(text);
+    if (!cleanText || !cleanText.replace(/[,;.\s]/g, '').trim()) return;
 
-    // Découpage en phrases pour permettre des pauses naturelles et éviter les bugs de limite de texte (chunking)
-    const chunks = cleanText.match(/[^.,;!?\n]+[.,;!?\n]*/g) || [cleanText];
-    this.utteranceQueue = chunks.map(s => s.trim()).filter(s => s.length > 0);
+    const defaultLang = this.currentLang || "fr-FR";
+    const ARABIC_REGEX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+
+    // Polyglot sentence & phrase segmentation
+    const rawClauses = cleanText.split(/([.,;!?\n]+)/);
+    const validChunks: { text: string; lang: string }[] = [];
+
+    let accumulated = "";
+    for (let i = 0; i < rawClauses.length; i++) {
+      accumulated += rawClauses[i];
+      if (i % 2 === 1 || i === rawClauses.length - 1) {
+        const trimmed = accumulated.trim();
+        accumulated = "";
+        if (!trimmed) continue;
+
+        const hasArabic = ARABIC_REGEX.test(trimmed);
+        const hasLatin = /[a-zA-Z\u00C0-\u017F]/.test(trimmed);
+
+        if (hasArabic && hasLatin) {
+          // Mixed sentence: split into Arabic and Latin sub-chunks so each is read with its native voice!
+          const subTokens = trimmed.split(/([\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF\s\d.,;!?()«»"'\-]+)/);
+          let curLang = "";
+          let curSub = "";
+          for (const token of subTokens) {
+            if (!token) continue;
+            const tokenIsArabic = ARABIC_REGEX.test(token);
+            const tLang = tokenIsArabic ? "ar-SA" : defaultLang;
+            if (curLang === tLang) {
+              curSub += token;
+            } else {
+              if (curSub.trim()) validChunks.push({ text: curSub.trim(), lang: curLang });
+              curSub = token;
+              curLang = tLang;
+            }
+          }
+          if (curSub.trim()) validChunks.push({ text: curSub.trim(), lang: curLang });
+        } else if (hasArabic) {
+          validChunks.push({ text: trimmed, lang: "ar-SA" });
+        } else {
+          let detected = defaultLang;
+          // Verify if chunk is French: accents or common French grammar
+          const isFrench = /[àâäéèêëîïôöùûüÿçœæ]/i.test(trimmed) || 
+            /\b(le|la|les|un|une|des|dans|sur|pour|avec|sont|est|nous|vous|cette|ce|ces|règle|sens|verset|exemple|retenir|alors|ainsi|comme|donc|qui|que|quoi|dont|où)\b/i.test(trimmed);
+
+          if (!isFrench) {
+            // Distinctive English words
+            if (/\b(the|with|from|which|shall|agreement|party|between|herein|whereby|whereas)\b/i.test(trimmed)) {
+              detected = "en-US";
+            // Unambiguous Spanish characters or distinctive vocabulary (excluding words shared with French like 'la', 'el', 'para')
+            } else if (/[¿¡]|\b(español|gracias|por favor|buenos días|buenas tardes|señor|señora|contrato|entonces|usted)\b/i.test(trimmed)) {
+              detected = "es-ES";
+            }
+          }
+          validChunks.push({ text: trimmed, lang: detected });
+        }
+      }
+    }
+
+    // Filter out chunks containing only punctuation or whitespace
+    this.utteranceQueue = validChunks.filter(c => {
+      const letters = c.text.replace(/[^a-zA-Z0-9\u00C0-\u017F\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g, '');
+      return letters.length > 0;
+    });
     
     if (this.utteranceQueue.length > 0) {
         this.setSpeakState('playing');
@@ -561,8 +653,9 @@ class VoiceService {
           return;
       }
       
-      const textChunk = this.utteranceQueue.shift();
-      if (!textChunk) return;
+      const item = this.utteranceQueue.shift();
+      if (!item) return;
+      const { text: textChunk, lang: chunkLang } = item;
       
       const utterance = new SpeechSynthesisUtterance(textChunk);
       utterance.onstart = () => {
@@ -570,63 +663,59 @@ class VoiceService {
       };
       this.currentUtterance = utterance;
       
-      const targetLang = this.currentLang || "fr-FR";
-      utterance.lang = targetLang;
+      utterance.lang = chunkLang || this.currentLang || "fr-FR";
       utterance.volume = this.currentVolume;
-      
-      // Paramètres pour une voix chaleureuse, posée et très intelligible
-      utterance.rate = 0.85 * this.currentRate; // Débit ajustable par l'utilisateur
-      utterance.pitch = 0.95; // Tonalité légèrement adoucie pour plus de chaleur
+      utterance.rate = 0.88 * this.currentRate;
+      utterance.pitch = 0.96;
       
       const voices = window.speechSynthesis.getVoices();
       if (voices && voices.length > 0) {
-          // Codes pays pour l'Afrique de l'Ouest francophone + Afrique Centrale
-          const westAfricanLocales = ['sn', 'ci', 'ml', 'bj', 'tg', 'bf', 'gn', 'ne', 'cm', 'cd'];
-          const femaleNames = ['hortense', 'audrey', 'aurelie', 'aurélie', 'alice', 'margot', 'amelie', 'amélie', 'marie', 'virginie', 'chantal', 'julie', 'roxane', 'roxanne', 'béatrice', 'beatrice', 'marguerite', 'female', 'femme'];
-          
-          // Recherche 1: Voix Afrique de l'Ouest ET explicitement Féminine
-          let matchingVoice = voices.find(v => {
-              const lang = v.lang.toLowerCase();
-              const name = v.name.toLowerCase();
-              return lang.startsWith('fr') && 
-                     westAfricanLocales.some(loc => lang.includes(loc)) &&
-                     femaleNames.some(f => name.includes(f));
-          });
-          
-          // Recherche 2: N'importe quelle voix d'Afrique de l'Ouest (souvent il n'y en a qu'une et elle est féminine par défaut)
-          if (!matchingVoice) {
-              matchingVoice = voices.find(v => {
-                  const lang = v.lang.toLowerCase();
-                  return lang.startsWith('fr') && westAfricanLocales.some(loc => lang.includes(loc));
-              });
+          let matchingVoice: SpeechSynthesisVoice | undefined;
+
+          if (chunkLang.startsWith("ar")) {
+            matchingVoice = voices.find(v => v.lang.toLowerCase().startsWith("ar"));
+          } else if (chunkLang.startsWith("en")) {
+            matchingVoice = voices.find(v => v.lang.toLowerCase().startsWith("en"));
+          } else if (chunkLang.startsWith("es")) {
+            matchingVoice = voices.find(v => v.lang.toLowerCase().startsWith("es"));
+          } else {
+            // African French or high quality French voice
+            const westAfricanLocales = ['sn', 'ci', 'ml', 'bj', 'tg', 'bf', 'gn', 'ne', 'cm', 'cd'];
+            const femaleNames = ['hortense', 'audrey', 'aurelie', 'aurélie', 'alice', 'margot', 'amelie', 'amélie', 'marie', 'virginie', 'chantal', 'julie', 'roxane', 'roxanne', 'béatrice', 'beatrice', 'marguerite', 'female', 'femme'];
+            
+            matchingVoice = voices.find(v => {
+                const lang = v.lang.toLowerCase();
+                const name = v.name.toLowerCase();
+                return lang.startsWith('fr') && 
+                       westAfricanLocales.some(loc => lang.includes(loc)) &&
+                       femaleNames.some(f => name.includes(f));
+            });
+            
+            if (!matchingVoice) {
+                matchingVoice = voices.find(v => {
+                    const lang = v.lang.toLowerCase();
+                    return lang.startsWith('fr') && westAfricanLocales.some(loc => lang.includes(loc));
+                });
+            }
+            
+            if (!matchingVoice) {
+                const frVoices = voices.filter(v => v.lang.toLowerCase().startsWith('fr'));
+                matchingVoice = frVoices.find(v => femaleNames.some(f => v.name.toLowerCase().includes(f)));
+                if (!matchingVoice) {
+                    matchingVoice = frVoices.find(v => {
+                        const name = v.name.toLowerCase();
+                        const isMale = ['thomas', 'paul', 'nicolas', 'bernard', 'jacques', 'male', 'homme'].some(m => name.includes(m));
+                        if (isMale) return false;
+                        return name.includes("premium") || name.includes("natural") || name.includes("google");
+                    }) || frVoices[0];
+                }
+            }
           }
-          
-          // Recherche 3: Si pas de voix africaine, on force une voix FÉMININE française très naturelle
-          if (!matchingVoice) {
-              const frVoices = voices.filter(v => v.lang.toLowerCase().startsWith('fr'));
-              
-              // On cherche spécifiquement un prénom féminin
-              matchingVoice = frVoices.find(v => {
-                  const name = v.name.toLowerCase();
-                  return femaleNames.some(f => name.includes(f));
-              });
-              
-              // Sinon on prend "Google" ou "Premium" (qui sont souvent des voix féminines par défaut sur Android/Windows) 
-              // en excluant explicitement les prénoms masculins connus
-              if (!matchingVoice) {
-                  matchingVoice = frVoices.find(v => {
-                      const name = v.name.toLowerCase();
-                      const isMale = ['thomas', 'paul', 'nicolas', 'bernard', 'jacques', 'male', 'homme'].some(m => name.includes(m));
-                      if (isMale) return false;
-                      
-                      return name.includes("premium") || name.includes("natural") || name.includes("google");
-                  }) || frVoices[0];
-              }
-          }
+
           if (matchingVoice) utterance.voice = matchingVoice;
       }
       
-      utterance.onend = (e) => {
+      utterance.onend = () => {
           if (this.currentUtterance === utterance && this.speakState === 'playing') {
               this.playNextUtterance();
           }

@@ -1,17 +1,21 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../i18n';
 import { SmartDocument } from '../types';
+import { sanitizeRichHtml } from '../lib/sanitizeHtml';
 
 interface CoverRendererProps {
   doc: SmartDocument;
 }
 
 export function getCoverPageHtml(doc: SmartDocument): string {
+  const dateLocale = i18n.language === 'en' ? 'en-US' : i18n.language === 'es' ? 'es-ES' : i18n.language === 'pt' ? 'pt-BR' : i18n.language === 'ar' ? 'ar-SA' : 'fr-FR';
   const templateId = doc.coverImage;
-  const title = doc.title || "Document sans titre";
-  const subtitle = doc.coverSubtitle || "PROJET / DOCUMENT";
-  const type = doc.type || "Document Professionnel";
+  const title = doc.title || i18n.t('coverRenderer.untitledDoc');
+  const subtitle = doc.coverSubtitle || i18n.t('coverRenderer.defaultSubtitle');
+  const type = doc.type || i18n.t('coverRenderer.defaultType');
   const companyName = doc.coverCompanyName || "SIMPLIFY CREATIVE";
-  const date = doc.coverDate || new Date(doc.createdAt || Date.now()).toLocaleDateString('fr-FR', {
+  const date = doc.coverDate || new Date(doc.createdAt || Date.now()).toLocaleDateString(dateLocale, {
     year: 'numeric',
     month: 'long',
     day: 'numeric'
@@ -188,11 +192,11 @@ export function getCoverPageHtml(doc: SmartDocument): string {
         </div>
         <div class="mt-auto w-full flex justify-between items-end pb-8 border-b border-current border-opacity-20">
           <div>
-            <p class="font-mono text-sm opacity-50 uppercase tracking-widest mb-2">DATE</p>
+            <p class="font-mono text-sm opacity-50 uppercase tracking-widest mb-2">${i18n.t('coverRenderer.dateLabel')}</p>
             <p class="font-sans text-lg">${date}</p>
           </div>
           <div class="text-right">
-            <p class="font-mono text-sm opacity-50 uppercase tracking-widest mb-2">ÉDITEUR</p>
+            <p class="font-mono text-sm opacity-50 uppercase tracking-widest mb-2">${i18n.t('coverRenderer.publisherLabel')}</p>
             <p class="font-sans font-bold text-xl uppercase tracking-widest">${companyName}</p>
           </div>
         </div>
@@ -374,12 +378,13 @@ export function getCoverPageHtml(doc: SmartDocument): string {
 }
 
 export default function CoverRenderer({ doc }: CoverRendererProps) {
+  useTranslation();
   const html = getCoverPageHtml(doc);
   return (
     <div 
       className="w-full h-full"
       style={{ width: '100%', height: '100%', minHeight: '100%', boxSizing: 'border-box' }}
-      dangerouslySetInnerHTML={{ __html: html }}
+      dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(html) }}
     />
   );
 }

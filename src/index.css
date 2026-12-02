@@ -1,5 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Montserrat:wght@400;600;800&family=Space+Grotesk:wght@400;700&family=JetBrains+Mono:wght@400;700&family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Lora:ital,wght@0,400;0,700&family=Caveat:wght@400;700&family=Dancing+Script:wght@400;700&family=Pacifico&family=Great+Vibes&family=Sacramento&family=Satisfy&family=Alex+Brush&family=Allura&family=Marck+Script&family=Reenie+Beanie&family=Kaushan+Script&family=Yellowtail&family=Parisienne&family=Cinzel:wght@400;700;800&family=Poppins:wght@400;600;800&family=Oswald:wght@400;700&family=Raleway:wght@400;700&family=Nunito:wght@400;700&family=Quicksand:wght@400;700&family=Syne:wght@700;800&family=Merriweather:wght@400;700&family=Cormorant+Garamond:ital,wght@0,400;0,700;1,400&family=EB+Garamond:ital,wght@0,400;0,700&family=Libre+Baskerville:wght@400;700&family=PT+Serif:wght@400;700&family=DM+Serif+Display&family=Righteous&family=Playball&family=Lobster&family=Fredoka:wght@400;700&family=Comfortaa:wght@400;700&family=Ultra&family=Abril+Fatface&family=Bebas+Neue&family=Cinzel+Decorative:wght@700&display=swap');
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Montserrat:wght@400;600;800&family=Space+Grotesk:wght@400;700&family=JetBrains+Mono:wght@400;700&family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Lora:ital,wght@0,400;0,700&family=Caveat:wght@400;700&family=Dancing+Script:wght@400;700&family=Pacifico&family=Great+Vibes&family=Sacramento&family=Satisfy&family=Alex+Brush&family=Allura&family=Marck+Script&family=Reenie+Beanie&family=Kaushan+Script&family=Yellowtail&family=Parisienne&family=Cinzel:wght@400;700;800&family=Poppins:wght@400;600;800&family=Oswald:wght@400;700&family=Raleway:wght@400;700&family=Nunito:wght@400;700&family=Quicksand:wght@400;700&family=Syne:wght@700;800&family=Merriweather:wght@400;700&family=Cormorant+Garamond:ital,wght@0,400;0,700;1,400&family=EB+Garamond:ital,wght@0,400;0,700&family=Libre+Baskerville:wght@400;700&family=PT+Serif:wght@400;700&family=DM+Serif+Display&family=Righteous&family=Playball&family=Lobster&family=Fredoka:wght@400;700&family=Comfortaa:wght@400;700&family=Ultra&family=Abril+Fatface&family=Bebas+Neue&family=Cinzel+Decorative:wght@700&display=swap');
 
 @utility container-size {
   container-type: size;
@@ -54,6 +55,21 @@
   animation: canva-fade 1.5s ease-out forwards;
 }
 
+/* Pulsing Zoom Animation for Loading Logo */
+@keyframes logoZoom {
+  0%, 100% {
+    transform: scale(0.86);
+  }
+  50% {
+    transform: scale(1.16);
+  }
+}
+
+.animate-logo-zoom {
+  animation: logoZoom 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+
 
 /* Custom Scrollbar for Dark Sidebar */
 .custom-scrollbar::-webkit-scrollbar {
@@ -92,6 +108,21 @@
 }
 .scrollbar-none::-webkit-scrollbar, .hide-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Marquee banner animation */
+@keyframes marquee {
+  0% { transform: translateX(0%); }
+  100% { transform: translateX(-50%); }
+}
+
+.animate-marquee {
+  display: inline-flex;
+  animation: marquee 25s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
 }
 
 /* Instant rotation animation on click */
@@ -702,8 +733,289 @@
   }
 }
 
-::highlight(tts-word) {
+.tts-highlight-word {
   background-color: rgba(34, 197, 94, 0.4);
   border-bottom: 2px solid #22c55e;
   color: inherit;
 }
+
+/* Site-Wide Global Styling Rules:
+   1. Page background: Pure white (#ffffff) on every page
+   2. Section containing buttons: White tending to blue (#f0f7ff) with rounded corners
+   3. Buttons:
+      - Default: White background, decreased border opacity (rgba(0,0,0,0.22)), increased rounding (8px), black text, subtle shadow
+      - Hover & Active (click): Black background, white text, white SVG icons
+      - Shape: Elegantly rounded (8px radius)
+      - Spacing: Separated via flex gap (never glued together)
+      - Aligned buttons: Equal uniform height (38px)
+      - Instant click response (zero lag, instant feedback)
+      - Fluid hardware-accelerated 120 FPS momentum scrolling without gesture lockups
+*/
+
+/* 1. Page background: Pure White on all pages & 0ms instant native hardware-accelerated scrolling */
+html,
+body {
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: auto !important;
+}
+
+html:not(.dark),
+html:not(.dark) body,
+html:not(.dark) #root,
+html:not(.dark) .app-container,
+html:not(.dark) #auth_page_container,
+html:not(.dark) main {
+  background-color: #ffffff !important;
+  color: #0f172a;
+}
+
+html.dark,
+html.dark body,
+html.dark #root,
+html.dark .app-container,
+html.dark #auth_page_container,
+html.dark main {
+  background-color: #0f172a !important;
+  color: #f8fafc;
+}
+
+/* 2. Sections containing buttons: Light blue (#f0f7ff) in light mode, slate (#1e293b) in dark mode */
+html:not(.dark) .button-section,
+html:not(.dark) .btn-section,
+html:not(.dark) [data-section="buttons"],
+html:not(.dark) .button-container,
+html:not(.dark) .action-bar,
+html:not(.dark) .controls-bar,
+html:not(.dark) .modal-footer,
+html:not(.dark) .modal-header,
+html:not(.dark) .filter-bar {
+  background-color: #f0f7ff !important;
+  border-radius: 12px !important;
+}
+
+html.dark .button-section,
+html.dark .btn-section,
+html.dark [data-section="buttons"],
+html.dark .button-container,
+html.dark .action-bar,
+html.dark .controls-bar,
+html.dark .modal-footer,
+html.dark .modal-header,
+html.dark .filter-bar {
+  background-color: #1e293b !important;
+  border-color: #334155 !important;
+  color: #f8fafc !important;
+  border-radius: 12px !important;
+}
+
+header,
+header.button-section,
+#editor-topbar,
+.editor-topbar,
+.toolbar,
+#toolbar,
+[role="toolbar"] {
+  border-radius: 0 !important;
+}
+
+/* 3. Global Button Base: White background in Light Mode, Dark Slate in Dark Mode */
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not(.btn-primary):not([data-primary]):not(.bg-blue-600):not(.bg-emerald-600):not(.bg-indigo-600):not(.bg-slate-900):not(.bg-slate-800):not(.bg-black):not(.active):not([data-active="true"]):not([aria-pressed="true"]):not([aria-selected="true"]):not([data-recently-clicked="true"]):not([data-dnd-overlay]),
+[role="button"]:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container *):not(.btn-primary):not([data-primary]):not(.bg-blue-600):not(.bg-emerald-600):not(.bg-indigo-600):not(.bg-slate-900):not(.bg-slate-800):not(.bg-black):not(.active):not([data-active="true"]):not([aria-pressed="true"]):not([aria-selected="true"]):not([data-recently-clicked="true"]):not([data-dnd-overlay]):not(#document-wrapper [role="button"]):not([id^="canvas-element-"]):not([id^="canvas-element-"] *):not([id^="canvas-signature-"]):not([id^="canvas-signature-"] *),
+a.btn:not(#auth_page_container *),
+.st-btn {
+  background-color: #ffffff;
+  color: #000000;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  border-radius: 8px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
+  cursor: pointer;
+  box-sizing: border-box;
+  text-decoration: none;
+  touch-action: manipulation; /* Instant click response: removes 300ms mobile tap delay */
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html.dark button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not(.btn-primary):not([data-primary]):not(.bg-blue-600):not(.bg-emerald-600):not(.bg-indigo-600):not(.active):not([data-active="true"]):not([aria-pressed="true"]):not([aria-selected="true"]):not([data-recently-clicked="true"]):not([data-dnd-overlay]),
+html.dark [role="button"]:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container *):not(.btn-primary):not([data-primary]):not(.bg-blue-600):not(.bg-emerald-600):not(.bg-indigo-600):not(.active):not([data-active="true"]):not([aria-pressed="true"]):not([aria-selected="true"]):not([data-recently-clicked="true"]):not([data-dnd-overlay]):not(#document-wrapper [role="button"]):not([id^="canvas-element-"]):not([id^="canvas-element-"] *):not([id^="canvas-signature-"]):not([id^="canvas-signature-"] *),
+html.dark a.btn:not(#auth_page_container *),
+html.dark .st-btn {
+  background-color: #1e293b;
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+/* Ensure all @dnd-kit draggable overlays on the document canvas remain 100% transparent */
+[data-dnd-overlay],
+[id^="canvas-element-"] > [role="button"],
+#document-wrapper [data-dnd-overlay] {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* All icons and text inside standard buttons inherit colors */
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not(.btn-primary):not([data-primary]):not([data-dnd-overlay]) svg,
+[role="button"]:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container *):not(.btn-primary):not([data-primary]):not([data-dnd-overlay]):not(#document-wrapper [role="button"]):not([id^="canvas-element-"] *) svg,
+a.btn:not(#auth_page_container *) svg,
+.st-btn svg {
+  color: inherit;
+  stroke: currentColor;
+}
+
+/* 4. Active, Selected & Recently Clicked State: Dark Charcoal / Black (#1e293b) in Light Mode, Blue in Dark Mode */
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay]).active,
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay])[aria-pressed="true"],
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay])[aria-selected="true"],
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay])[data-active="true"],
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay])[data-recently-clicked="true"],
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay]).bg-slate-900,
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay]).bg-black,
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay]):active,
+[role="button"]:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container *):not([data-dnd-overlay]):not(#document-wrapper [role="button"]):not([id^="canvas-element-"]):not([id^="canvas-element-"] *).active,
+[role="button"]:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container *):not([data-dnd-overlay]):not(#document-wrapper [role="button"]):not([id^="canvas-element-"]):not([id^="canvas-element-"] *)[aria-pressed="true"],
+[role="button"]:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container *):not([data-dnd-overlay]):not(#document-wrapper [role="button"]):not([id^="canvas-element-"]):not([id^="canvas-element-"] *)[aria-selected="true"],
+[role="button"]:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container *):not([data-dnd-overlay]):not(#document-wrapper [role="button"]):not([id^="canvas-element-"]):not([id^="canvas-element-"] *)[data-active="true"],
+[role="button"]:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container *):not([data-dnd-overlay]):not(#document-wrapper [role="button"]):not([id^="canvas-element-"]):not([id^="canvas-element-"] *)[data-recently-clicked="true"] {
+  background-color: #1e293b !important;
+  color: #ffffff !important;
+  border-color: #0f172a !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25) !important;
+}
+
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay]).active span,
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay]).active svg,
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay])[data-active="true"] span,
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay])[data-active="true"] svg,
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay])[data-recently-clicked="true"] span,
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay])[data-recently-clicked="true"] svg,
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay]).bg-slate-900 span,
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay]).bg-slate-900 svg,
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay]):active span,
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay]):active svg {
+  color: #ffffff !important;
+  stroke: currentColor;
+}
+
+html.dark button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button).active,
+html.dark button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button)[aria-pressed="true"],
+html.dark button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button)[aria-selected="true"],
+html.dark button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button)[data-active="true"],
+html.dark button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button)[data-recently-clicked="true"] {
+  background-color: #2563eb !important;
+  color: #ffffff !important;
+  border-color: #3b82f6 !important;
+}
+
+/* Hover State: Dark Charcoal / Black (#1e293b) on hover */
+@media (hover: hover) and (pointer: fine) {
+  button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay]):hover,
+  [role="button"]:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container *):not([data-dnd-overlay]):not(#document-wrapper [role="button"]):not([id^="canvas-element-"]):not([id^="canvas-element-"] *):hover,
+  a.btn:not(#auth_page_container *):hover,
+  .st-btn:hover {
+    background-color: #1e293b !important;
+    color: #ffffff !important;
+    border-color: #0f172a !important;
+  }
+  button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay]):hover span,
+  button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay]):hover svg {
+    color: #ffffff !important;
+    stroke: currentColor;
+  }
+  html.dark button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not(#auth_page_container button):not([data-dnd-overlay]):hover {
+    background-color: #334155 !important;
+    color: #ffffff !important;
+    border-color: #475569 !important;
+  }
+}
+
+/* Keyboard focus */
+button:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not([data-dnd-overlay]):focus-visible,
+[role="button"]:not([data-color-swatch]):not(.color-swatch-btn):not([data-dropdown-item]):not([data-dnd-overlay]):not(#document-wrapper [role="button"]):focus-visible {
+  outline: 2px solid #0f172a;
+  outline-offset: 1px;
+}
+
+/* 5. Spacing: Separate adjacent buttons cleanly via flex gap */
+.button-section,
+.btn-section,
+.button-row {
+  gap: 8px;
+  contain: layout;
+}
+
+/* 6. Height consistency: All buttons on the same alignment have the same height */
+header button:not(.btn-compact):not(.color-swatch-btn):not([data-color-swatch]):not([data-icon-only]):not([data-dropdown-item]),
+nav button:not(.btn-compact):not(.color-swatch-btn):not([data-color-swatch]):not([data-icon-only]):not([data-dropdown-item]),
+.toolbar button:not(.btn-compact):not(.color-swatch-btn):not([data-color-swatch]):not([data-icon-only]):not([data-dropdown-item]),
+#toolbar button:not(.btn-compact):not(.color-swatch-btn):not([data-color-swatch]):not([data-icon-only]):not([data-dropdown-item]),
+[role="toolbar"] button:not(.btn-compact):not(.color-swatch-btn):not([data-color-swatch]):not([data-icon-only]):not([data-dropdown-item]),
+.button-section button:not(.btn-compact):not(.color-swatch-btn):not([data-color-swatch]):not([data-icon-only]):not([data-dropdown-item]),
+.modal-footer button:not(.btn-compact):not(.color-swatch-btn):not([data-color-swatch]):not([data-icon-only]):not([data-dropdown-item]),
+.action-bar button:not(.btn-compact):not(.color-swatch-btn):not([data-color-swatch]):not([data-icon-only]):not([data-dropdown-item]),
+.controls-bar button:not(.btn-compact):not(.color-swatch-btn):not([data-color-swatch]):not([data-icon-only]):not([data-dropdown-item]),
+.button-row button:not(.btn-compact):not(.color-swatch-btn):not([data-color-swatch]):not([data-icon-only]):not([data-dropdown-item]) {
+  height: 38px !important;
+  min-height: 38px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+/* Fluid hardware-accelerated momentum scrolling without gesture locks */
+.scrollbar-none::-webkit-scrollbar,
+.custom-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-none,
+.custom-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Live TTS word & sentence highlighting in Flipbook and document readers */
+::highlight(tts-sentence) {
+  background-color: rgba(254, 240, 138, 0.58);
+  color: inherit;
+}
+
+::highlight(tts-word) {
+  background-color: #facc15;
+  color: #0f172a;
+}
+
+mark.tts-active-word {
+  background-color: #facc15;
+  color: #0f172a;
+  border-radius: 3px;
+  padding: 0 2px;
+  box-shadow: 0 1px 0 rgba(202, 138, 4, 0.8);
+}
+
+mark.reader-user-highlight {
+  background-color: rgba(250, 204, 21, 0.55);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+/* Ultra-slim detached Flipbook dock toolbar */
+.flipbook-slim-dock button {
+  height: 24px !important;
+  min-height: 24px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+@media (min-width: 640px) {
+  .flipbook-slim-dock button {
+    height: 22px !important;
+    min-height: 22px !important;
+  }
+}
+

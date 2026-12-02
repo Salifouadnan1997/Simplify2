@@ -4,8 +4,10 @@ import { PenTool, Upload, RefreshCw, CheckCircle2, ShieldAlert, Sparkles, Trash2
 import { useTranslation } from "react-i18next";
 import { removeImageBackground } from "../utils";
 import { UserProfile, SavedSignature, authService } from "../lib/authService";
+import { USER_SYNC_UPDATED_EVENT, pushUserSyncState, readLocalUserToolState } from "../lib/userSyncService";
 import { SmartDocument, DocumentSignature } from "../types";
 import { stampsAndBadges, StampTemplate } from "../data/stamps";
+import { sanitizeSvgMarkup } from "../lib/sanitizeHtml";
 
 interface SignaturePanelProps {
   onSelectSignatureForStamping: (signatureBase64: string | null) => void;
@@ -213,11 +215,22 @@ export default function SignaturePanel({
     }
   }, [selectedTemplate]);
 
-  // Load saved signatures/stamps on mount
+  // Load saved signatures/stamps on mount & listen for cross-device sync updates
   useEffect(() => {
-    if (currentUser?.savedSignatures && currentUser.savedSignatures.length > 0) {
-      setSavedSignatures(currentUser.savedSignatures);
-    } else {
+    const hydrateSignatures = (incoming?: SavedSignature[]) => {
+      if (incoming && incoming.length > 0) {
+        setSavedSignatures(incoming);
+        return;
+      }
+      if (currentUser?.savedSignatures && currentUser.savedSignatures.length > 0) {
+        setSavedSignatures(currentUser.savedSignatures);
+        return;
+      }
+      const fromSync = readLocalUserToolState().savedSignatures;
+      if (fromSync && fromSync.length > 0) {
+        setSavedSignatures(fromSync);
+        return;
+      }
       const defaultSignatures = localStorage.getItem("saisie_intelligente_signatures");
       if (defaultSignatures) {
         try {
@@ -229,14 +242,27 @@ export default function SignaturePanel({
               image: img
             }));
             setSavedSignatures(migrated);
-          } else {
+          } else if (Array.isArray(parsed)) {
             setSavedSignatures(parsed);
           }
         } catch (e) {
           // Ignore
         }
       }
-    }
+    };
+
+    hydrateSignatures();
+
+    const handleSyncUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (detail && Array.isArray(detail.savedSignatures)) {
+        setSavedSignatures(detail.savedSignatures);
+      } else {
+        hydrateSignatures();
+      }
+    };
+    window.addEventListener(USER_SYNC_UPDATED_EVENT, handleSyncUpdated);
+    return () => window.removeEventListener(USER_SYNC_UPDATED_EVENT, handleSyncUpdated);
   }, [currentUser]);
 
   // Canvas context initializer
@@ -368,10 +394,13 @@ export default function SignaturePanel({
     } catch(e) { console.warn("Quota exceeded", e); }
     setVariantName("Principale");
 
-    if (currentUser && onUpdateUser) {
+    if (currentUser) {
       try {
-        const updatedUser = await authService.updateProfile({ savedSignatures: updated });
-        onUpdateUser(updatedUser);
+        await pushUserSyncState({ savedSignatures: updated });
+        if (onUpdateUser) {
+          const updatedUser = await authService.updateProfile({ savedSignatures: updated });
+          onUpdateUser(updatedUser);
+        }
       } catch (err) {
         console.error("Failed to save to profile:", err);
       }
@@ -391,10 +420,13 @@ export default function SignaturePanel({
       localStorage.setItem("saisie_intelligente_signatures", JSON.stringify(updated));
     } catch(e) { console.warn("Quota exceeded", e); }
 
-    if (currentUser && onUpdateUser) {
+    if (currentUser) {
       try {
-        const updatedUser = await authService.updateProfile({ savedSignatures: updated });
-        onUpdateUser(updatedUser);
+        await pushUserSyncState({ savedSignatures: updated });
+        if (onUpdateUser) {
+          const updatedUser = await authService.updateProfile({ savedSignatures: updated });
+          onUpdateUser(updatedUser);
+        }
       } catch (err) {
         console.error("Failed to update profile after deletion:", err);
       }
@@ -536,7 +568,7 @@ export default function SignaturePanel({
       <div>
         <h3 className="text-sm font-bold text-slate-950 uppercase tracking-tight flex items-center">
           <Award className="mr-2 text-blue-600 animate-pulse" size={16} />
-          Signatures & Tampons Numériques
+          Simplify Sign — Signatures & Tampons Numériques
         </h3>
         <p className="text-[10px] text-slate-500 mt-1 uppercase tracking-wide">
           Personnalisez et posez des signatures manuscrites ou des tampons d'entreprise certifiés sur vos documents.
@@ -791,7 +823,7 @@ export default function SignaturePanel({
                       }`}
                       title={tmpl.name}
                     >
-                      <div className="w-full h-full flex items-center justify-center" dangerouslySetInnerHTML={{ __html: tmpl.svg }} />
+                      <div className="w-full h-full flex items-center justify-center" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(tmpl.svg) }} />
                       {selectedTemplate?.type === tmpl.type && (
                         <span className="absolute top-0.5 right-0.5 bg-blue-600 text-white p-0.5 rounded-full scale-75">
                           <CheckCircle2 size={10} />
@@ -894,7 +926,7 @@ export default function SignaturePanel({
                     <div className="absolute inset-0 opacity-[0.03] bg-[linear-gradient(to_right,#808080_1px,transparent_1px),linear-gradient(to_bottom,#808080_1px,transparent_1px)] bg-[size:10px_10px]" />
                     <div
                       className="w-36 h-36 flex items-center justify-center relative transition-transform duration-100"
-                      dangerouslySetInnerHTML={{ __html: getCustomizedSvg() }}
+                      dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(getCustomizedSvg()) }}
                     />
                   </div>
 

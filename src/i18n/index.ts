@@ -18,30 +18,130 @@ export type LanguageCode = "fr" | "en" | "es" | "pt" | "ar";
 
 export const STORAGE_LANG_KEY = "simplify_language";
 
-/**
- * Detects initial language according to spec priority:
- * 1. Saved preference in localStorage
- * 2. Navigator browser language
- * 3. Default fallback: 'fr'
- */
-export function getInitialLanguage(): LanguageCode {
-  if (typeof window === "undefined") return "fr";
+export const FALLBACK_LANGUAGE: LanguageCode = "en";
 
+const SUPPORTED_CODE_SET = new Set<string>(SUPPORTED_LANGUAGES.map((l) => l.code));
+
+export function isSupportedLanguage(lang?: string | null): lang is LanguageCode {
+  return Boolean(lang && SUPPORTED_CODE_SET.has(lang));
+}
+
+export function normalizeLanguageCode(lang?: string | null): LanguageCode | null {
+  if (!lang || typeof lang !== "string") return null;
+  const normalized = lang.split(/[-_]/)[0].trim().toLowerCase();
+  return isSupportedLanguage(normalized) ? normalized : null;
+}
+
+export function getSavedManualLanguage(storedLangOverride?: string | null): LanguageCode | null {
   try {
-    const stored = localStorage.getItem(STORAGE_LANG_KEY);
-    if (stored && ["fr", "en", "es", "pt", "ar"].includes(stored)) {
-      return stored as LanguageCode;
-    }
+    const stored =
+      storedLangOverride !== undefined
+        ? storedLangOverride
+        : typeof localStorage !== "undefined"
+          ? localStorage.getItem(STORAGE_LANG_KEY)
+          : null;
+    return normalizeLanguageCode(stored);
+  } catch (e) {
+    console.warn("Language storage check warning:", e);
+    return null;
+  }
+}
 
-    const browserLang = navigator.language ? navigator.language.slice(0, 2).toLowerCase() : "";
-    if (["fr", "en", "es", "pt", "ar"].includes(browserLang)) {
-      return browserLang as LanguageCode;
+export function saveManualLanguage(code: LanguageCode): void {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(STORAGE_LANG_KEY, code);
     }
   } catch (e) {
-    console.warn("Language detection fallback:", e);
+    console.warn("Language storage save warning:", e);
+  }
+}
+
+/**
+ * Detects browser preferred language:
+ * 1. Iterates over navigator.languages
+ * 2. Checks navigator.language
+ * 3. Handles region-insensitive tags (e.g. fr-FR, fr-BJ, fr-BE, en-US, en-GB)
+ * 4. Falls back to 'en' for unsupported languages (e.g. de-DE -> en)
+ */
+export function detectBrowserLanguage(
+  languagesOverride?: readonly string[],
+  singleLanguageOverride?: string
+): LanguageCode {
+  try {
+    const langs =
+      languagesOverride !== undefined
+        ? languagesOverride
+        : typeof navigator !== "undefined"
+          ? navigator.languages
+          : undefined;
+
+    if (Array.isArray(langs) && langs.length > 0) {
+      for (const lang of langs) {
+        const normalized = normalizeLanguageCode(lang);
+        if (normalized) {
+          return normalized;
+        }
+      }
+    }
+
+    const single =
+      singleLanguageOverride !== undefined
+        ? singleLanguageOverride
+        : typeof navigator !== "undefined"
+          ? navigator.language
+          : undefined;
+    const normalizedSingle = normalizeLanguageCode(single);
+    if (normalizedSingle) {
+      return normalizedSingle;
+    }
+  } catch (e) {
+    console.warn("Language detection error, falling back:", e);
   }
 
-  return "fr";
+  return FALLBACK_LANGUAGE;
+}
+
+/**
+ * Detects initial language according to priority order:
+ * a) Saved manual preference in localStorage ("simplify_language")
+ * b) User account language (user.language), ONLY if no manual local choice exists
+ * c) Browser/phone language if in [fr, en, es, pt, ar]
+ * d) Default fallback: "en"
+ */
+export function getInitialLanguage(
+  storedLangOverride?: string | null,
+  languagesOverride?: readonly string[],
+  singleLanguageOverride?: string,
+  userLanguageOverride?: string | null
+): LanguageCode {
+  const manualSaved = getSavedManualLanguage(storedLangOverride);
+  if (manualSaved) {
+    return manualSaved;
+  }
+
+  const normalizedUserLang = normalizeLanguageCode(userLanguageOverride);
+  if (normalizedUserLang) {
+    return normalizedUserLang;
+  }
+
+  return detectBrowserLanguage(languagesOverride, singleLanguageOverride);
+}
+
+export async function applyUserLanguageIfNoManualChoice(userLanguage?: string | null): Promise<void> {
+  // Priority a): local manual choice always wins over user profile language
+  if (getSavedManualLanguage()) {
+    return;
+  }
+  const normalized = normalizeLanguageCode(userLanguage);
+  if (normalized && normalized !== normalizeLanguageCode(i18n.language)) {
+    await i18n.changeLanguage(normalized);
+  }
+}
+
+export async function setManualLanguage(code: LanguageCode): Promise<void> {
+  saveManualLanguage(code);
+  await i18n.changeLanguage(code);
 }
 
 const resources = {
@@ -57,7 +157,7 @@ i18n
   .init({
     resources,
     lng: getInitialLanguage(),
-    fallbackLng: "fr",
+    fallbackLng: FALLBACK_LANGUAGE,
     interpolation: {
       escapeValue: false // React already escapes XSS
     },
@@ -69,21 +169,20 @@ i18n
 // Apply document level direction and lang attribute whenever language changes
 i18n.on("languageChanged", (lng) => {
   if (typeof document !== "undefined") {
-    document.documentElement.lang = lng;
-    const target = SUPPORTED_LANGUAGES.find(l => l.code === lng);
+    const normalized = normalizeLanguageCode(lng) || FALLBACK_LANGUAGE;
+    document.documentElement.lang = normalized;
+    const target = SUPPORTED_LANGUAGES.find((l) => l.code === normalized);
     document.documentElement.dir = target?.dir || "ltr";
-    try {
-      localStorage.setItem(STORAGE_LANG_KEY, lng);
-    } catch (e) {}
   }
 });
 
 // Set initial html attributes
 if (typeof document !== "undefined") {
-  const currentLng = i18n.language || "fr";
+  const currentLng = normalizeLanguageCode(i18n.language) || FALLBACK_LANGUAGE;
   document.documentElement.lang = currentLng;
-  const target = SUPPORTED_LANGUAGES.find(l => l.code === currentLng);
+  const target = SUPPORTED_LANGUAGES.find((l) => l.code === currentLng);
   document.documentElement.dir = target?.dir || "ltr";
 }
 
+export * from './formatters';
 export default i18n;

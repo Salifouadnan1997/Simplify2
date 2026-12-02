@@ -1,12 +1,18 @@
 import React, { useState, useRef, useEffect } from "react";
+import { importPdfAsEditableDocument, isPdfFile, isImageFile } from '../utils/pdfExtractor';
+import { importPdfAsVisualDocument } from '../utils/pdfVisualExtractor';
+import { extractFromWordFile, autoFormatExtractedText } from '../utils/contentExtractor';
 import { 
   Upload, FileText, Sparkles, RefreshCw, FilePlus, BookOpen, 
   Sliders, Bot, ArrowRight, Check, PlusCircle, AlertCircle, Edit3, Layers,
-  ChevronLeft, ChevronRight, Plus, Trash2, Scissors, Combine, Save, Database, History, HelpCircle
+  ChevronLeft, ChevronRight, Plus, Trash2, Scissors, Combine, Save, Database, History, HelpCircle, X, Wand2, Camera,
+  FileUp, Palette, FolderArchive
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import mammoth from "mammoth";
 import localforage from "localforage";
+import { ImportLoaderModal } from "./ImportLoaderModal";
+import { compressAnyImportedAssetInBackground } from "../utils/documentCompressionEngine";
+import { sanitizeRichHtml } from "../lib/sanitizeHtml";
 
 // Create a dedicated storage space for imported drafts
 const importsDb = localforage.createInstance({
@@ -14,10 +20,14 @@ const importsDb = localforage.createInstance({
   storeName: "imported_drafts"
 });
 
+import { SmartDocument } from '../types';
+
 interface ImportPanelProps {
   onInsertText: (text: string) => void;
   onReplaceContent: (text: string) => void;
   onCreateNewDocument: (title: string, content: string, charsPerPage?: number, coverImage?: string) => void;
+  onImportVisualDocument?: (doc: SmartDocument) => void;
+  onOpenAdministrativeBinder?: () => void;
 }
 
 interface ImportedDraft {
@@ -33,18 +43,26 @@ interface ImportedDraft {
 export default function ImportPanel({ 
   onInsertText, 
   onReplaceContent, 
-  onCreateNewDocument 
+  onCreateNewDocument,
+  onImportVisualDocument,
+  onOpenAdministrativeBinder
 }: ImportPanelProps) {
   const { t } = useTranslation();
   const [step, setStep] = useState<"upload" | "preview" | "personalize">("upload");
   const [personalizeMode, setPersonalizeMode] = useState<"ai" | "manual">("ai");
   
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [showExpertOptions, setShowExpertOptions] = useState(false);
+  const [expertDomain, setExpertDomain] = useState("Général");
+  const [customInstruction, setCustomInstruction] = useState("");
+
   // Storage state
   const [savedDrafts, setSavedDrafts] = useState<ImportedDraft[]>([]);
   const [currentDraftId, setCurrentDraftId] = useState<string | null>(null);
   const [isAutosaving, setIsAutosaving] = useState(false);
 
   const [isLoading, setIsLoading] = useState(false);
+  const [loadingMsg, setLoadingMsg] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   
@@ -67,6 +85,44 @@ export default function ImportPanel({
   const [replacements, setReplacements] = useState<Record<string, string>>({});
   
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+
+  // Dedicated Visual PDF (Canva-style) state and handler
+  const [isVisualPdfLoading, setIsVisualPdfLoading] = useState(false);
+  const [visualPdfStatus, setVisualPdfStatus] = useState("");
+  const visualPdfInputRef = useRef<HTMLInputElement>(null);
+
+  const handleVisualPdfSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
+      setError("Veuillez sélectionner un document PDF valide.");
+      return;
+    }
+    setIsVisualPdfLoading(true);
+    setVisualPdfStatus("Téléversement et affichage fidèle du PDF...");
+    setError(null);
+    try {
+      const uniqueDocId = "doc_" + Date.now() + "_" + Math.random().toString(36).substring(2, 9);
+      const pdfDoc = await importPdfAsEditableDocument(
+        file,
+        uniqueDocId,
+        (msg) => setVisualPdfStatus(msg)
+      );
+      if (onImportVisualDocument) {
+        onImportVisualDocument(pdfDoc);
+      } else {
+        onCreateNewDocument(pdfDoc.title, pdfDoc.content, undefined, undefined);
+      }
+    } catch (err: any) {
+      console.error("PDF import error:", err);
+      setError("Erreur lors de l'importation du PDF: " + (err.message || "Erreur de lecture"));
+    } finally {
+      setIsVisualPdfLoading(false);
+      setVisualPdfStatus("");
+      if (visualPdfInputRef.current) visualPdfInputRef.current.value = "";
+    }
+  };
 
   // Load saved drafts on mount
   useEffect(() => {
@@ -173,7 +229,7 @@ export default function ImportPanel({
   // Clean raw HTML to plain text for parsing
   const cleanHtmlToPlainText = (html: string): string => {
     const temp = document.createElement("div");
-    temp.innerHTML = html;
+    temp.innerHTML = sanitizeRichHtml(html);
     return temp.textContent || temp.innerText || "";
   };
 
@@ -228,25 +284,96 @@ export default function ImportPanel({
   };
 
   // File drop/selection handler
-  const handleFileSelection = async (file: File) => {
+  const handleFileSelection = (file: File) => {
+    setPendingFile(file);
+    setShowExpertOptions(false);
+  };
+
+
+  const compressImageFile = async (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const objectUrl = URL.createObjectURL(file);
+      
+      const fallbackToFileReader = () => {
+        URL.revokeObjectURL(objectUrl);
+        const reader = new FileReader();
+        reader.onload = (e) => resolve(e.target?.result as string);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      };
+
+      img.onload = () => {
+        try {
+          URL.revokeObjectURL(objectUrl);
+          const canvas = document.createElement('canvas');
+          let { width, height } = img;
+          const maxDim = 1500;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL('image/jpeg', 0.8));
+          } else {
+            fallbackToFileReader();
+          }
+        } catch (err) {
+          console.warn("Canvas compression failed, falling back to base64", err);
+          fallbackToFileReader();
+        }
+      };
+      
+      img.onerror = (e) => {
+        console.warn("Image load failed for compression, falling back to FileReader", e);
+        fallbackToFileReader();
+      };
+      
+      img.src = objectUrl;
+    });
+  };
+
+  const processStandardImport = async (file: File) => {
     setError(null);
     setIsLoading(true);
+    setLoadingMsg('Analyse du document...');
     setFileDetails({ name: file.name, type: file.type });
     setCurrentDraftId(null); // New import gets a new ID
 
     try {
+      const compressedAsset = await compressAnyImportedAssetInBackground(file, "import_panel_standard");
+      const workingFile = compressedAsset.optimizedFile;
+      file = workingFile;
+
       const extension = file.name.split(".").pop()?.toLowerCase();
       const audioExtensions = ["mp3", "wav", "m4a", "ogg", "webm", "flac", "aac", "wma"];
+      const imageExtensions = ["jpg", "jpeg", "png", "webp", "heic", "heif"];
+      
       const isAudio = file.type.startsWith("audio/") || audioExtensions.includes(extension || "");
+      const isImage = file.type.startsWith("image/") || imageExtensions.includes(extension || "");
 
       // Limites de taille de fichier pour éviter les dépassements de mémoire du serveur ou du navigateur
       const maxAudioSize = 10 * 1024 * 1024; // 10 Mo
       const maxPdfSize = 10 * 1024 * 1024;   // 10 Mo
       const maxDocxSize = 15 * 1024 * 1024;  // 15 Mo
+      const maxImageSize = 10 * 1024 * 1024; // 10 Mo
 
       if (isAudio && file.size > maxAudioSize) {
         throw new Error(`Le fichier audio est trop volumineux (${(file.size / (1024 * 1024)).toFixed(1)} Mo). Pour garantir une transcription rapide par l'IA sans déconnexion, veuillez utiliser un fichier de moins de 10 Mo.`);
       }
+      // Images are resized on the client-side to avoid memory limits and payload errors
+      /* if (isImage && file.size > maxImageSize) {
+        throw new Error(`L'image est trop volumineuse (${(file.size / (1024 * 1024)).toFixed(1)} Mo). Veuillez utiliser une image de moins de 10 Mo.`);
+      } */
       if (extension === "pdf" && file.size > maxPdfSize) {
         throw new Error(`Le fichier PDF est trop volumineux (${(file.size / (1024 * 1024)).toFixed(1)} Mo). La taille maximale autorisée pour l'extraction de structure par l'IA est de 10 Mo.`);
       }
@@ -270,75 +397,36 @@ export default function ImportPanel({
         };
         reader.readAsText(file);
       } 
-      else if (extension === "docx") {
-        const reader = new FileReader();
-        reader.onload = async (e) => {
-          try {
-            const arrayBuffer = e.target?.result as ArrayBuffer;
-            const result = await mammoth.convertToHtml({ arrayBuffer });
-            
-            // Extract cover image if present
-            const imgMatch = (result.value || "").match(/<img[^>]+src="(data:image\/[^">]+)"/i);
-            if (imgMatch && imgMatch[1]) {
-              setExtractedCoverImage(imgMatch[1]);
-            } else {
-              setExtractedCoverImage(null);
-            }
-
-            // Preserve Mammoth's HTML formatting directly
-            const htmlContent = result.value || "";
-            const paginated = paginateText(htmlContent, charsPerPage);
-            setPages(paginated);
-            setCurrentPageIndex(0);
-            setStep("preview");
-          } catch (err: any) {
-            console.error("Mammoth error:", err);
-            setError("Impossible de parser ce document Word (.docx). Le fichier est peut-être protégé.");
-          } finally {
-            setIsLoading(false);
-          }
-        };
-        reader.onerror = () => {
-          setError("Erreur de lecture du fichier Word.");
-          setIsLoading(false);
-        };
-        reader.readAsArrayBuffer(file);
-      } 
       else if (extension === "pdf") {
-        const reader = new FileReader();
-        reader.onload = async (e) => {
-          try {
-            const base64Data = e.target?.result as string;
-            
-            const response = await fetch("/api/gemini/parse-pdf", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ pdfData: base64Data })
-            });
-
-            if (!response.ok) {
-              const err = await response.json();
-              throw new Error(err.error || "Erreur de traitement par l'IA");
-            }
-
-            const data = await response.json();
-            const paginated = paginateText(data.text || "", charsPerPage);
-            setPages(paginated);
-            setCurrentPageIndex(0);
-            setStep("preview");
-          } catch (err: any) {
-            console.error("PDF Parsing error:", err);
-            setError(err.message || "La lecture asynchrone du PDF par l'IA Simplify a échoué.");
-          } finally {
-            setIsLoading(false);
-          }
-        };
-        reader.onerror = () => {
-          setError("Erreur de lecture du fichier PDF.");
-          setIsLoading(false);
-        };
-        reader.readAsDataURL(file);
-      } 
+        setLoadingMsg("Téléversement et affichage fidèle du PDF...");
+        const pdfDoc = await importPdfAsEditableDocument(file, undefined, (msg) => setLoadingMsg(msg));
+        if (onImportVisualDocument) {
+          onImportVisualDocument(pdfDoc);
+        } else {
+          onCreateNewDocument(pdfDoc.title, pdfDoc.content, undefined, undefined);
+        }
+        setIsLoading(false);
+        setPendingFile(null);
+        return;
+      }
+      else if (extension === "docx") {
+        setLoadingMsg("Extraction et mise en forme du document Word (.docx)...");
+        const wordResult = await extractFromWordFile(file);
+        const extractedHtml = wordResult.formattedHtml || "";
+        const plainFromDocx = (wordResult.rawText || extractedHtml)
+          .replace(/<\/(p|div|h[1-6]|li|tr)>/gi, "\n\n")
+          .replace(/<br\s*\/?>/gi, "\n")
+          .replace(/<[^>]+>/g, " ")
+          .replace(/[ \t]+/g, " ")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim();
+        const paginated = paginateText(plainFromDocx || extractedHtml, charsPerPage);
+        setPages(paginated.length > 0 ? paginated : [extractedHtml]);
+        setCurrentPageIndex(0);
+        setPendingFile(file);
+        setStep("preview");
+        setIsLoading(false);
+      }
       else if (isAudio) {
         const reader = new FileReader();
         reader.onload = async (e) => {
@@ -377,12 +465,139 @@ export default function ImportPanel({
         };
         reader.readAsDataURL(file);
       }
+
+      else if (isImage) {
+        try {
+          const base64Data = await compressImageFile(file);
+          setExtractedCoverImage(base64Data);
+
+          let extractedOcrText = "";
+          try {
+            const response = await fetch("/api/gemini/ocr", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ 
+                image: base64Data,
+                mimeType: base64Data.startsWith("data:image/jpeg") ? "image/jpeg" : (file.type || "image/jpeg")
+              })
+            });
+            if (response.ok) {
+              const data = await response.json();
+              extractedOcrText = data.text || "";
+            }
+          } catch (ocrErr) {
+            console.warn("Image OCR non disponible, ouverture directe de l'image:", ocrErr);
+          }
+
+          const paginated = paginateText(extractedOcrText, charsPerPage);
+          setPages(paginated);
+          setCurrentPageIndex(0);
+          setStep("preview");
+        } catch (err: any) {
+          console.error("Image import error:", err);
+          setError(err.message || "Erreur lors du chargement de l'image.");
+        } finally {
+          setIsLoading(false);
+        }
+      }
       else {
-        throw new Error("Format non pris en charge. PDF, DOCX, TXT, MD ou fichiers Audio (MP3, WAV, M4A, etc.) uniquement.");
+        throw new Error("Format non pris en charge. PDF, DOCX, TXT, MD, Images ou Audio uniquement.");
       }
     } catch (err: any) {
       console.error(err);
       setError(err.message || "Une erreur est survenue lors de l'importation.");
+      setIsLoading(false);
+    }
+  };
+
+  const processSmartImport = async (file: File, domain: string) => {
+    setError(null);
+    setIsLoading(true);
+    setFileDetails({ name: file.name, type: file.type });
+    setCurrentDraftId(null);
+    
+    try {
+      const compressedAsset = await compressAnyImportedAssetInBackground(file, "import_panel_smart");
+      file = compressedAsset.optimizedFile;
+
+      if (file.type.startsWith("image/") || file.name.match(/\.(jpg|jpeg|png|webp|heic|heif)$/i)) {
+        try {
+          const base64Data = await compressImageFile(file);
+          const response = await fetch("/api/gemini/analyze-document", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ 
+              fileData: base64Data,
+              mimeType: base64Data.startsWith("data:image/jpeg") ? "image/jpeg" : (file.type || "image/jpeg"),
+              domain: domain,
+              customInstruction: customInstruction
+            })
+          });
+          if (!response.ok) {
+            const err = await response.json();
+            throw new Error(err.error || "Erreur d'analyse experte");
+          }
+          const data = await response.json();
+          setExtractedCoverImage(base64Data);
+          const paginated = paginateText(data.text || "", charsPerPage);
+          setPages(paginated);
+          setCurrentPageIndex(0);
+          setStep("preview");
+        } catch (err: any) {
+          console.error("Expert Analysis error:", err);
+          setError(err.message || "L'Analyse Experte a échoué.");
+          setPendingFile(null);
+        } finally {
+          setIsLoading(false);
+        }
+      } else {
+        const reader = new FileReader();
+        reader.onload = async (e) => {
+          try {
+            const base64Data = e.target?.result as string;
+            
+            const response = await fetch("/api/gemini/analyze-document", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ 
+                fileData: base64Data,
+                mimeType: file.type || 'application/pdf',
+                domain: domain, customInstruction: customInstruction
+              })
+            });
+          
+            if (!response.ok) {
+              const err = await response.json();
+              throw new Error(err.error || "Erreur d'analyse experte");
+            }
+            const data = await response.json();
+            
+            if (file.type.startsWith("image/")) {
+              setExtractedCoverImage(base64Data);
+            }
+            
+            const paginated = paginateText(data.text || "", charsPerPage);
+            setPages(paginated);
+            setCurrentPageIndex(0);
+            setStep("preview");
+          } catch (err: any) {
+            console.error("Expert Analysis error:", err);
+            setError(err.message || "L'Analyse Experte a échoué.");
+            setPendingFile(null);
+          } finally {
+            setIsLoading(false);
+          }
+        };
+        reader.onerror = () => {
+          setError("Impossible de lire le fichier");
+          setIsLoading(false);
+        };
+        reader.readAsDataURL(file);
+      }
+  } catch (err: any) {
+      console.error(err);
+      setError(err.message || "Une erreur est survenue lors de l'analyse.");
+      setPendingFile(null);
       setIsLoading(false);
     }
   };
@@ -565,15 +780,78 @@ export default function ImportPanel({
     setTimeout(() => setSuccessMsg(null), 3000);
   };
 
-  // Export actions to main canvas
+  // Export actions to main canvas with clean readable typography and Markdown-to-HTML formatting
   const formatTextForInsert = (text: string): string => {
-    if (text.includes("<p>") || text.includes("<div>")) {
-      return text;
+    const raw = (text || "").trim();
+    if (!raw) return "<p class=\"mb-4 leading-relaxed text-slate-900\"></p>";
+    if (raw.includes("<p") || raw.includes("<div") || raw.includes("<h1") || raw.includes("<h2") || raw.includes("<table")) {
+      return raw;
     }
-    return text
-      .split("\n\n")
-      .map(p => `<p class="mb-4 leading-relaxed">${p.replace(/\n/g, "<br />")}</p>`)
-      .join("");
+
+    const escapeHtml = (str: string) =>
+      str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
+    const formatInlineMarkdown = (line: string) =>
+      escapeHtml(line)
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+        .replace(/`([^`]+)`/g, "<code>$1</code>");
+
+    // If text uses Markdown headings, lists, or bold markers, convert cleanly to structured HTML
+    if (/^(#{1,4}\s|[-*•]\s|\d+\.\s|\|.+\|)/m.test(raw) || raw.includes("**")) {
+      const lines = raw.split(/\r?\n/);
+      const htmlBlocks: string[] = [];
+      let inList = false;
+
+      const closeList = () => {
+        if (inList) {
+          htmlBlocks.push("</ul>");
+          inList = false;
+        }
+      };
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) {
+          closeList();
+          continue;
+        }
+        if (/^#{1}\s+/.test(line)) {
+          closeList();
+          htmlBlocks.push(
+            `<h1 style="font-size:18pt;font-weight:800;color:#0f172a;margin:14px 0 8px 0;line-height:1.3;">${formatInlineMarkdown(line.replace(/^#{1}\s+/, ""))}</h1>`
+          );
+        } else if (/^#{2}\s+/.test(line)) {
+          closeList();
+          htmlBlocks.push(
+            `<h2 style="font-size:15pt;font-weight:700;color:#1e293b;margin:12px 0 6px 0;line-height:1.35;">${formatInlineMarkdown(line.replace(/^#{2}\s+/, ""))}</h2>`
+          );
+        } else if (/^#{3,4}\s+/.test(line)) {
+          closeList();
+          htmlBlocks.push(
+            `<h3 style="font-size:13pt;font-weight:700;color:#334155;margin:10px 0 4px 0;line-height:1.4;">${formatInlineMarkdown(line.replace(/^#{3,4}\s+/, ""))}</h3>`
+          );
+        } else if (/^[-*•]\s+/.test(line)) {
+          if (!inList) {
+            htmlBlocks.push('<ul style="margin:8px 0 12px 20px;list-style-type:disc;color:#0f172a;line-height:1.6;">');
+            inList = true;
+          }
+          htmlBlocks.push(`<li style="margin-bottom:4px;">${formatInlineMarkdown(line.replace(/^[-*•]\s+/, ""))}</li>`);
+        } else {
+          closeList();
+          htmlBlocks.push(
+            `<p style="margin:0 0 10px 0;line-height:1.65;color:#0f172a;font-size:11.5pt;">${formatInlineMarkdown(line)}</p>`
+          );
+        }
+      }
+      closeList();
+      return htmlBlocks.join("\n");
+    }
+
+    return autoFormatExtractedText(raw).formattedHtml;
   };
 
   const handleInsertActivePage = () => {
@@ -615,6 +893,12 @@ export default function ImportPanel({
 
   return (
     <div className="space-y-4 flex flex-col h-full bg-white text-slate-800">
+      <ImportLoaderModal 
+        isOpen={isVisualPdfLoading || isLoading}
+        title="Traitement du Document PDF"
+        progressMessage={visualPdfStatus || loadingMsg || "Extraction et affichage fidèle du PDF..."}
+        subMessage="Conversion et mise en page..."
+      />
       
       {/* Header Panel */}
       <div className="flex items-center justify-between pb-3 border-b border-slate-100 shrink-0">
@@ -623,8 +907,8 @@ export default function ImportPanel({
             <BookOpen size={16} />
           </div>
           <div>
-            <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">Importateur & Stockage</h2>
-            <p className="text-[10px] text-slate-400">Parcours page par page & sauvegarde auto</p>
+            <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">Import & Analyse IA</h2>
+            <p className="text-[10px] text-slate-400">Extraction, analyse experte et structuration par IA</p>
           </div>
         </div>
 
@@ -654,53 +938,358 @@ export default function ImportPanel({
       {step === "upload" && (
         <div className="flex-1 flex flex-col space-y-4 overflow-y-auto pr-1">
           <div className="text-xs text-slate-500 leading-relaxed bg-slate-50 p-3 rounded-sm border border-slate-200">
-            <strong>Espace de Stockage Intégré :</strong> Glissez un fichier Word (.docx), PDF, Texte ou un <strong>fichier Audio</strong> (MP3, WAV, M4A, etc.) pour le transcrire. Les modifications apportées page par page sont sauvegardées automatiquement pour ne jamais perdre votre travail.
+            <strong>Assistant d'Importation :</strong> Importez vos fichiers (PDF, Word, Texte, Image, Audio) pour les traiter selon vos besoins. Choisissez l'<strong>Extraction Standard</strong> pour récupérer le contenu original, ou l'<strong>Analyse Experte</strong> pour laisser l'IA structurer vos données (résumés, tableaux) selon votre domaine métier.
           </div>
 
           <input 
             type="file" 
             ref={fileInputRef} 
             onChange={handleFileChange} onClick={(e) => { (e.target as any).value = ''; }} 
-            accept=".pdf,.docx,.txt,.md,.mp3,.wav,.m4a,.ogg,.webm,.flac,.aac,.wma,audio/*" 
+            accept=".pdf,.docx,.txt,.md,.mp3,.wav,.m4a,.ogg,.webm,.flac,.aac,.wma,audio/*,image/*,.png,.jpg,.jpeg,.webp" 
+            className="hidden" 
+          />
+          <input 
+            type="file" 
+            ref={cameraInputRef} 
+            onChange={handleFileChange} onClick={(e) => { (e.target as any).value = ''; }} 
+            accept="image/*"
+            capture="environment"
+            className="hidden" 
+          />
+          <input 
+            type="file" 
+            ref={visualPdfInputRef} 
+            onChange={handleVisualPdfSelect} onClick={(e) => { (e.target as any).value = ''; }} 
+            accept="application/pdf,.pdf" 
             className="hidden" 
           />
 
-          <div
-            onDragOver={handleDragOver}
-            onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
-            className="min-h-[140px] border-2 border-dashed border-slate-300 hover:border-indigo-500 hover:bg-slate-50/50 rounded-lg flex flex-col items-center justify-center p-5 text-center cursor-pointer transition-all space-y-2.5"
-          >
-            {isLoading ? (
-              <div className="flex flex-col items-center space-y-2">
-                <RefreshCw size={24} className="text-indigo-600 animate-spin" />
-                <div className="space-y-0.5">
-                  <span className="text-xs font-bold text-slate-700 block">Lecture en cours...</span>
-                  <span className="text-[9px] text-slate-400 block max-w-xs animate-pulse">
-                    {fileDetails?.type === "application/pdf" 
-                      ? "Extraction de la structure par Simplify..." 
-                      : (fileDetails?.type?.startsWith("audio/") || ["mp3", "wav", "m4a", "ogg", "webm", "flac", "aac", "wma"].includes(fileDetails?.name?.split(".")?.pop()?.toLowerCase() || ""))
-                        ? "Transcription de l'audio par Simplify..."
-                        : "Génération de l'aperçu paginé..."}
-                  </span>
+          {/* DEDICATED PDF IMPORTER CARD */}
+          {!pendingFile && (
+            <div className="bg-gradient-to-r from-blue-500/10 via-indigo-500/10 to-purple-500/10 border-2 border-blue-200 dark:border-blue-800/60 rounded-xl p-4 shadow-xs space-y-3">
+              <div className="flex items-start space-x-3">
+                <div className="p-2.5 bg-blue-600 text-white rounded-lg shadow-xs shrink-0 mt-0.5">
+                  <FileText size={20} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center space-x-2">
+                    <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
+                      Téléverser un Document PDF
+                    </h3>
+                    <span className="text-[9px] bg-blue-100 text-blue-800 font-bold px-1.5 py-0.5 rounded-full">
+                      100% Fidèle & Prêt à Personnaliser
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                    Affiche votre PDF original sans aucune altération (textes, polices, couleurs et mise en page 100% préservés), prêt à être signé, annoté et personnalisé dans l'espace de travail.
+                  </p>
                 </div>
               </div>
-            ) : (
+
+              <button
+                type="button"
+                disabled={isVisualPdfLoading}
+                onClick={() => visualPdfInputRef.current?.click()}
+                className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-xs py-2.5 px-4 rounded-lg shadow-sm hover:shadow flex items-center justify-center space-x-2 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {isVisualPdfLoading ? (
+                  <>
+                    <RefreshCw size={15} className="animate-spin" />
+                    <span>{visualPdfStatus || "Téléversement et affichage du PDF..."}</span>
+                  </>
+                ) : (
+                  <>
+                    <FileUp size={15} />
+                    <span>Sélectionner un fichier PDF à téléverser et personnaliser</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+
+          {/* DEDICATED ADMINISTRATIVE BINDER / REGROUPEMENT FLIPBOOK CARD */}
+          {onOpenAdministrativeBinder && !pendingFile && (
+            <div className="bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-amber-600/15 border-2 border-amber-300 dark:border-amber-700/60 rounded-xl p-4 shadow-xs space-y-3">
+              <div className="flex items-start space-x-3">
+                <div className="p-2.5 bg-gradient-to-br from-amber-600 to-amber-800 text-white rounded-lg shadow-xs shrink-0 mt-0.5">
+                  <FolderArchive size={20} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center space-x-2">
+                    <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
+                      Regrouper des Documents Administratifs
+                    </h3>
+                    <span className="text-[9px] bg-amber-100 text-amber-900 font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider">
+                      Nouveau • Flipbook
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                    Rassemblez facilement plusieurs pièces (Acte de naissance, Carte Nationale d'Identité, diplômes, factures) en un classeur officiel unique ou Flipbook 3D interactif avec page de couverture et sommaire automatique.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onOpenAdministrativeBinder}
+                className="w-full bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white font-bold text-xs py-2.5 px-4 rounded-lg shadow-sm hover:shadow flex items-center justify-center space-x-2 transition-all cursor-pointer ring-2 ring-amber-400/30 active:scale-98"
+              >
+                <FolderArchive size={15} />
+                <span>Ouvrir l'outil de Regroupement (Dossier Flipbook)</span>
+              </button>
+            </div>
+          )}
+
+          {pendingFile ? (
+            <div className="bg-white border border-slate-200 rounded-lg p-5 shadow-sm space-y-4 relative">
+                <button onClick={() => setPendingFile(null)} className="absolute top-3 right-3 text-slate-400 hover:text-slate-600 p-1">
+                  <X size={16} />
+                </button>
+                
+                {/* File Verification & Identification */}
+                {(() => {
+                  const isPdf = isPdfFile(pendingFile);
+                  const isImage = isImageFile(pendingFile);
+
+                  return (
+                    <div className="space-y-3">
+                      <div className="text-center space-y-1 border-b border-slate-100 pb-3">
+                        <div className="flex justify-center mb-1.5">
+                          {isPdf ? (
+                            <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
+                              <FileText size={32} />
+                            </div>
+                          ) : isImage ? (
+                            <div className="p-3 bg-purple-50 text-purple-600 rounded-xl">
+                              <Camera size={32} />
+                            </div>
+                          ) : (
+                            <div className="p-3 bg-slate-100 text-slate-600 rounded-xl">
+                              <FileText size={32} />
+                            </div>
+                          )}
+                        </div>
+                        <h3 className="font-bold text-slate-800 text-sm truncate max-w-[280px] mx-auto">{pendingFile.name}</h3>
+                        <p className="text-xs text-slate-500">{(pendingFile.size / 1024 / 1024).toFixed(2)} Mo</p>
+                      </div>
+
+                      {/* Format Verification Badge */}
+                      {isPdf ? (
+                        <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-lg flex items-start space-x-2.5 text-left">
+                          <div className="p-1.5 bg-blue-600 text-white rounded-md shrink-0 mt-0.5">
+                            <Check size={14} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold text-blue-900">Format vérifié : Document PDF Original</div>
+                            <p className="text-[11px] text-blue-700 mt-0.5 leading-snug">
+                              Le document PDF sera affiché intégralement comme l'original (images, graphismes, blocs de texte), avec modification directe du texte (aucun doublon) et lecture Flipbook 3D.
+                            </p>
+                          </div>
+                        </div>
+                      ) : isImage ? (
+                        <div className="p-3 bg-purple-50/80 border border-purple-200 rounded-lg flex items-start space-x-2.5 text-left">
+                          <div className="p-1.5 bg-purple-600 text-white rounded-md shrink-0 mt-0.5">
+                            <Camera size={14} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold text-purple-900">Format vérifié : Fichier Image</div>
+                            <p className="text-[11px] text-purple-700 mt-0.5 leading-snug">
+                              Ce fichier est une image (photo ou document scanné). Vous pouvez transcrire son texte par OCR IA pour le modifier, ou l'utiliser comme image.
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 flex items-center space-x-2">
+                          <FileText size={16} className="text-slate-500" />
+                          <span>Format vérifié : Document texte / bureautique</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {isLoading ? (
+                  <div className="flex flex-col items-center justify-center py-6 space-y-3">
+                    <RefreshCw size={24} className="text-blue-600 animate-spin" />
+                    <p className="text-xs font-medium text-slate-600">{loadingMsg || "Traitement en cours..."}</p>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2.5 pt-1">
+                    {/* PDF specific action */}
+                    {(pendingFile?.type === 'application/pdf' || pendingFile?.name.toLowerCase().endsWith('.pdf')) && (
+                      <button 
+                        onClick={async () => {
+                          setIsLoading(true);
+                          setLoadingMsg("Chargement du PDF original...");
+                          try {
+                            const pdfDoc = await importPdfAsEditableDocument(
+                              pendingFile!,
+                              undefined,
+                              (msg) => setLoadingMsg(msg)
+                            );
+                            if (onImportVisualDocument) {
+                              onImportVisualDocument(pdfDoc);
+                            } else {
+                              onCreateNewDocument(pdfDoc.title, pdfDoc.content, undefined, undefined);
+                            }
+                            setPendingFile(null);
+                          } catch (err: any) {
+                            console.error("PDF import error:", err);
+                            setError("Erreur lors de l'importation du PDF : " + (err.message || "Erreur de lecture"));
+                          } finally {
+                            setIsLoading(false);
+                            setLoadingMsg("");
+                          }
+                        }}
+                        className="flex flex-col text-left p-3.5 rounded-lg border-2 border-blue-500 hover:border-blue-600 bg-blue-50/40 hover:bg-blue-50 transition-all group cursor-pointer shadow-xs"
+                      >
+                        <div className="flex items-center space-x-2 mb-1">
+                          <div className="p-1.5 bg-blue-600 text-white rounded-md group-hover:scale-105 transition-transform">
+                            <FileText size={16} />
+                          </div>
+                          <span className="font-bold text-sm text-slate-900">Ouvrir & Modifier le PDF Original</span>
+                          <span className="text-[9px] bg-blue-600 text-white font-bold px-2 py-0.5 rounded-full ml-auto">Fidèle & Modifiable</span>
+                        </div>
+                        <p className="text-[11px] text-slate-600 leading-relaxed">
+                          Affiche le PDF intégralement comme l'original avec son texte modifiable directement et accès au <strong>Flipbook 3D</strong>.
+                        </p>
+                      </button>
+                    )}
+
+                    {/* Image specific action (OCR) */}
+                    {(pendingFile?.type.startsWith("image/") || /\.(jpg|jpeg|png|webp|gif|svg|bmp)$/i.test(pendingFile?.name || "")) && (
+                      <button 
+                        onClick={() => processStandardImport(pendingFile!)}
+                        className="flex flex-col text-left p-3.5 rounded-lg border-2 border-purple-400 hover:border-purple-600 bg-purple-50/40 hover:bg-purple-50 transition-all group cursor-pointer shadow-xs"
+                      >
+                        <div className="flex items-center space-x-2 mb-1">
+                          <div className="p-1.5 bg-purple-600 text-white rounded-md group-hover:scale-105 transition-transform">
+                            <Sparkles size={16} />
+                          </div>
+                          <span className="font-bold text-sm text-slate-900">Reconnaissance de texte (OCR IA)</span>
+                          <span className="text-[9px] bg-purple-600 text-white font-bold px-2 py-0.5 rounded-full ml-auto">Vers Document</span>
+                        </div>
+                        <p className="text-[11px] text-slate-600 leading-relaxed">
+                          Lit et retranscrit tout le texte de l'image pour créer des pages de document directement modifiables.
+                        </p>
+                      </button>
+                    )}
+
+                    {/* Standard Extraction for other files */}
+                    {!pendingFile?.name.toLowerCase().endsWith('.pdf') && !pendingFile?.type.startsWith("image/") && (
+                      <button 
+                        onClick={() => processStandardImport(pendingFile!)}
+                        className="flex flex-col text-left p-3 rounded-lg border border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 transition-all group"
+                      >
+                        <div className="flex items-center space-x-2 mb-1.5">
+                          <div className="p-1.5 bg-blue-100 text-blue-700 rounded-md group-hover:scale-110 transition-transform">
+                            <FileText size={16} />
+                          </div>
+                          <span className="font-bold text-sm text-slate-800">Extraction Standard</span>
+                        </div>
+                        <p className="text-[10px] text-slate-500 leading-relaxed">
+                          Restitue fidèlement le contenu original du document. Idéal pour de l'archivage ou de la relecture.
+                        </p>
+                      </button>
+                    )}
+
+                    {/* Option: Analyse Experte IA */}
+                    <div className={`flex flex-col rounded-lg border transition-all overflow-hidden ${showExpertOptions ? 'border-indigo-400 ring-1 ring-indigo-400' : 'border-slate-200 hover:border-indigo-300'}`}>
+                      <button 
+                        onClick={() => setShowExpertOptions(!showExpertOptions)}
+                        className="flex flex-col text-left p-3 hover:bg-indigo-50/30 transition-colors group w-full"
+                      >
+                        <div className="flex items-center space-x-2 mb-1">
+                          <div className="p-1.5 bg-indigo-100 text-indigo-700 rounded-md group-hover:scale-105 transition-transform">
+                            <Wand2 size={16} />
+                          </div>
+                          <span className="font-bold text-sm text-slate-800">Restructuration & Analyse IA</span>
+                        </div>
+                        <p className="text-[10px] text-slate-500 leading-relaxed">
+                          L'IA analyse le fichier pour synthétiser, traduire, réorganiser ou corriger les données.
+                        </p>
+                      </button>
+                      
+                      {showExpertOptions && (
+                        <div className="p-3 bg-indigo-50/30 border-t border-indigo-100 space-y-2.5">
+                          <label className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">Instructions pour l'IA (optionnel)</label>
+                          <textarea
+                            value={customInstruction}
+                            onChange={(e) => setCustomInstruction(e.target.value)}
+                            placeholder="Ex: Traduis ce document, classe les données dans un tableau, reformule..."
+                            className="w-full text-xs p-2 bg-white border border-indigo-200 rounded-md focus:outline-none focus:ring-1 focus:ring-indigo-400 resize-none min-h-[60px]"
+                          />
+                          
+                          <label className="text-[10px] font-bold text-slate-600 uppercase tracking-wider mt-2 block">Domaine d'analyse</label>
+                          <select 
+                            value={expertDomain}
+                            onChange={(e) => setExpertDomain(e.target.value)}
+                            className="w-full text-xs p-2 bg-white border border-indigo-200 rounded-md focus:outline-none focus:ring-1 focus:ring-indigo-400"
+                          >
+                            <option value="Général">🏢 Général (Synthèse, Structuration)</option>
+                            <option value="Médical">👩‍⚕️ Médical (Anamnèse, Constantes)</option>
+                            <option value="Finance">📊 Finance & Comptabilité (Bilans, KPIs)</option>
+                            <option value="Sciences">📐 Mathématiques & Sciences (Formules)</option>
+                          </select>
+
+                          <button 
+                            onClick={() => processSmartImport(pendingFile!, expertDomain)}
+                            className="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-2 rounded-md transition-colors flex items-center justify-center space-x-2 shadow-xs cursor-pointer"
+                          >
+                            <Sparkles size={14} />
+                            <span>Lancer l'Analyse IA</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+            </div>
+          ) : (
+            <>
+            <div
+              onDragOver={handleDragOver}
+              onDrop={handleDrop}
+              onClick={() => fileInputRef.current?.click()}
+              className="min-h-[140px] border-2 border-dashed border-slate-300 hover:border-indigo-500 hover:bg-slate-50/50 rounded-lg flex flex-col items-center justify-center p-5 text-center cursor-pointer transition-all space-y-2.5"
+            >
               <>
                 <Upload size={26} className="text-slate-400 animate-bounce" />
                 <div className="space-y-0.5">
-                  <span className="text-xs font-bold text-slate-700 block">Glissez-déposez un document ou audio ici</span>
+                  <span className="text-xs font-bold text-slate-700 block">Glissez-déposez un document, une image ou un audio ici</span>
                   <span className="text-[10px] text-slate-400 block">ou cliquez pour choisir un fichier</span>
                 </div>
                 <div className="flex justify-center space-x-1 text-[8px] font-bold text-slate-400 uppercase tracking-widest pt-1">
                   <span className="px-1.5 py-0.5 bg-slate-100 rounded-sm">PDF</span>
                   <span className="px-1.5 py-0.5 bg-slate-100 rounded-sm">DOCX</span>
-                  <span className="px-1.5 py-0.5 bg-slate-100 rounded-sm">TXT</span>
-                  <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-600 rounded-sm">AUDIO</span>
+                  <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-600 rounded-sm">IMAGE</span>
+                  <span className="px-1.5 py-0.5 bg-purple-50 text-purple-600 rounded-sm">AUDIO</span>
                 </div>
               </>
+            </div>
+            
+            <button
+              type="button"
+              onClick={() => cameraInputRef.current?.click()}
+              className="w-full mt-2 bg-slate-800 hover:bg-slate-900 text-white p-3 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-2 transition-all shadow-sm cursor-pointer"
+            >
+              <Camera size={16} />
+              <span>Scanner avec l'appareil photo</span>
+            </button>
+
+            {onOpenAdministrativeBinder && (
+              <button
+                type="button"
+                onClick={onOpenAdministrativeBinder}
+                className="w-full mt-2 bg-gradient-to-r from-amber-600 via-amber-700 to-amber-800 hover:from-amber-700 hover:to-amber-900 text-white p-3 rounded-lg text-xs font-extrabold flex items-center justify-center space-x-2 transition-all shadow-md ring-2 ring-amber-400/30 cursor-pointer"
+                title="Rassembler vos pièces administratives (Acte de naissance, CNI, justificatifs...) en un classeur Flipbook 3D"
+              >
+                <FolderArchive size={16} />
+                <span>Rassembler mes documents (Flipbook 3D)</span>
+              </button>
             )}
-          </div>
+            </>
+          )}
 
           {/* USER STORAGE SPACE / BRUILLONS IMPORTÉS */}
           <div className="space-y-2 pt-2 border-t border-slate-100 flex-1 flex flex-col min-h-[200px]">

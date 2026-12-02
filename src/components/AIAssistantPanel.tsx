@@ -1,12 +1,14 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { showErrorToast } from './ErrorToast';
+import { handleMonetizationError } from '../utils/errorHandler';
 import { 
   Send, Bot, User, Loader2, Sparkles, AlertCircle, Mic, Square, FileText, CheckCircle,
   FolderOpen, Search, Plus, Trash2, Edit2, Copy, ArrowRight, Clock, Brain, MessageSquare, Check
 } from "lucide-react";
-import { checkQuota, incrementQuota } from "../lib/quotaService";
+import { checkQuota, incrementUsage } from "../lib/quotaService";
 import { syncAiProjects } from "../lib/syncService";
+import { authService } from "../lib/authService";
 
 export interface Message {
   id: string;
@@ -37,9 +39,21 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
     text: t("ai.welcomeMessage", "Bonjour ! Je suis Simplify, votre assistant IA. Comment puis-je vous aider avec vos documents aujourd'hui ?") 
   };
 
-  const [activeTab, setActiveTab] = useState<"chat" | "generate" | "projects">("chat");
+  const [activeTab, setActiveTab] = useState<"chat" | "generate" | "projects">(() => {
+    try {
+      const saved = localStorage.getItem("simplify_last_active_ai_tab");
+      if (saved === "chat" || saved === "generate" || saved === "projects") return saved;
+    } catch {}
+    return "chat";
+  });
   const [projects, setProjects] = useState<ChatProject[]>([]);
-  const [activeProjectId, setActiveProjectId] = useState<string>("");
+  const [activeProjectId, setActiveProjectId] = useState<string>(() => {
+    try {
+      return localStorage.getItem("simplify_last_active_ai_project") || "";
+    } catch {
+      return "";
+    }
+  });
   const [messages, setMessages] = useState<Message[]>([defaultWelcomeMessage]);
   const [searchQuery, setSearchQuery] = useState("");
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
@@ -63,6 +77,20 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
   const audioChunksRef = useRef<BlobPart[]>([]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem("simplify_last_active_ai_tab", activeTab);
+    } catch {}
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeProjectId) {
+      try {
+        localStorage.setItem("simplify_last_active_ai_project", activeProjectId);
+      } catch {}
+    }
+  }, [activeProjectId]);
+
+  useEffect(() => {
     const initProjects = async () => {
       let local: any[] = [];
       const savedProjects = localStorage.getItem("simplify_ai_projects");
@@ -75,15 +103,14 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
         local = [{ id: Date.now().toString(), name: t("ai.newProject"), messages: [defaultWelcomeMessage], updatedAt: Date.now() }];
       }
 
+      const lastSavedProjectId = localStorage.getItem("simplify_last_active_ai_project");
       const synced = await syncAiProjects(local);
-      if (synced && synced.length > 0) {
-        setProjects(synced);
-        setActiveProjectId(synced[0].id);
-        setMessages(synced[0].messages);
-      } else {
-        setProjects(local);
-        setActiveProjectId(local[0].id);
-        setMessages(local[0].messages);
+      const list = synced && synced.length > 0 ? synced : local;
+      setProjects(list);
+      const targetProject = (lastSavedProjectId && list.find((p: ChatProject) => p.id === lastSavedProjectId)) || list[0];
+      if (targetProject) {
+        setActiveProjectId(targetProject.id);
+        setMessages(targetProject.messages);
       }
     };
     initProjects();
@@ -229,9 +256,9 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
       return;
     }
 
-    const quota = await checkQuota('aiUsed');
+    const quota = await checkQuota('assistant');
     if (!quota.allowed) {
-      showErrorToast(quota.message || "Limite atteinte pour l'IA. Veuillez souscrire à un forfait.");
+      window.dispatchEvent(new CustomEvent('upgradeRequested'));
       return;
     }
 
@@ -255,16 +282,22 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
       });
 
       if (!response.ok) {
-        let errMsg = "Erreur de génération";
+        let errData: any = {};
         try {
-          const errData = await response.json();
-          if (errData.error) errMsg = errData.error;
-        } catch (e) {}
-        throw new Error(errMsg);
+          errData = await response.json();
+        } catch(e) {}
+        
+        if (errData.code === 'INSUFFICIENT_API_CREDITS' || errData.code === 'QUOTA_EXCEEDED' || errData.code === 'SUBSCRIPTION_REQUIRED') {
+          handleMonetizationError(errData);
+          setGeneratingMode(null);
+          setIsLoading(false);
+          return;
+        }
+        throw new Error(errData.error || "Erreur de connexion au chatbot");
       }
 
       const data = await response.json();
-      await incrementQuota('aiUsed');
+      await incrementUsage('assistant');
       
       if (data.html) {
         let finalHtml = data.html;
@@ -294,9 +327,9 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
     if (e && typeof e.preventDefault === 'function') e.preventDefault();
     if (!input.trim() || isLoading) return;
 
-    const quota = await checkQuota('aiUsed');
+    const quota = await checkQuota('assistant');
     if (!quota.allowed) {
-      showErrorToast(quota.message || "Limite atteinte pour l'IA. Veuillez souscrire à un forfait.");
+      window.dispatchEvent(new CustomEvent('upgradeRequested'));
       return;
     }
 
@@ -319,10 +352,15 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
     try {
       const model = useHighThinking ? "gemini-pro-latest" : "gemini-flash-latest";
       const systemInstruction = "Vous êtes un assistant de rédaction professionnel. Utilisez le contexte du document pour aider l'utilisateur. Contexte actuel: " + documentContent;
+      const token = authService.getToken();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
       
       const response = await fetch("/api/gemini/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           message: userText,
           history: messages.filter(m => m.id !== "1").map(m => ({ role: m.role, text: m.text })),
@@ -333,20 +371,26 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
       });
 
       if (!response.ok) {
-        let errMsg = "Erreur de connexion au chatbot";
+        let errData: any = {};
         try {
-          const errData = await response.json();
-          if (errData.error) errMsg = errData.error;
+          errData = await response.json();
         } catch(e) {}
-        throw new Error(errMsg);
+        
+        if (errData.code === 'INSUFFICIENT_API_CREDITS' || errData.code === 'QUOTA_EXCEEDED' || errData.code === 'SUBSCRIPTION_REQUIRED') {
+          handleMonetizationError(errData);
+          setIsLoading(false);
+          return;
+        }
+        const serverError = errData.error || "Erreur de connexion au chatbot";
+        setMessages(prev => [...prev, { id: Date.now().toString(), role: "model", text: serverError }]);
+        return;
       }
 
       const data = await response.json();
-      await incrementQuota('aiUsed');
-      setMessages(prev => [...prev, { id: Date.now().toString(), role: "model", text: data.text }]);
+      await incrementUsage('assistant');
+      setMessages(prev => [...prev, { id: Date.now().toString(), role: "model", text: data.text || data.reply || "" }]);
     } catch (error: any) {
-      console.error(error);
-      setMessages(prev => [...prev, { id: Date.now().toString(), role: "model", text: "Désolé, une erreur est survenue lors de la communication avec le serveur AI : " + error.message }]);
+      setMessages(prev => [...prev, { id: Date.now().toString(), role: "model", text: "Désolé, une erreur est survenue lors de la communication avec le serveur AI : " + (error?.message || "Erreur réseau") }]);
     } finally {
       setIsLoading(false);
     }
@@ -424,7 +468,7 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
               <button 
                 onClick={onBack}
                 className="lg:hidden p-1 mr-1 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-md transition-colors"
-                title={t("Retour au document", "Retour au document")}
+                title={t("common.backToDocument")}
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>
               </button>
@@ -460,32 +504,38 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
           <button 
             onClick={handleCreateNewProject}
             className="p-1.5 bg-blue-100 text-blue-700 rounded hover:bg-blue-200 transition-colors flex items-center space-x-1 text-xs font-semibold shrink-0"
-            title={t("Nouveau Projet Chat", "Nouveau Projet Chat")}
+            title={t("common.newChatProject")}
           >
             <Plus size={15} />
             <span className="hidden sm:inline">Nouveau</span>
           </button>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex bg-slate-100 p-1 rounded-lg">
+        {/* Navigation Tabs — separated cleanly with gap and horizontal scroll if needed */}
+        <div className="flex items-center gap-2.5 overflow-x-auto scrollbar-none py-1">
           <button 
+            type="button"
+            data-active={activeTab === "chat" ? "true" : "false"}
             onClick={() => setActiveTab("chat")}
-            className={`flex-1 py-1.5 text-xs font-bold rounded-md flex justify-center items-center space-x-1.5 transition-colors ${activeTab === "chat" ? "bg-white text-blue-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+            className={`flex-1 min-w-fit px-3 py-1.5 text-xs font-bold rounded-lg border flex justify-center items-center space-x-1.5 transition-all shrink-0 ${activeTab === "chat" ? "active bg-slate-900 text-white border-slate-900 shadow-xs" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"}`}
           >
             <Sparkles size={14} />
-            <span>{t("Chat IA", "Chat IA")}</span>
+            <span>{t("common.aiChat")}</span>
           </button>
           <button 
+            type="button"
+            data-active={activeTab === "generate" ? "true" : "false"}
             onClick={() => setActiveTab("generate")}
-            className={`flex-1 py-1.5 text-xs font-bold rounded-md flex justify-center items-center space-x-1.5 transition-colors ${activeTab === "generate" ? "bg-white text-blue-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+            className={`flex-1 min-w-fit px-3 py-1.5 text-xs font-bold rounded-lg border flex justify-center items-center space-x-1.5 transition-all shrink-0 ${activeTab === "generate" ? "active bg-slate-900 text-white border-slate-900 shadow-xs" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"}`}
           >
             <FileText size={14} />
-            <span>{t("Rédiger", "Rédiger")}</span>
+            <span>{t("common.write")}</span>
           </button>
           <button 
+            type="button"
+            data-active={activeTab === "projects" ? "true" : "false"}
             onClick={() => setActiveTab("projects")}
-            className={`flex-1 py-1.5 text-xs font-bold rounded-md flex justify-center items-center space-x-1.5 transition-colors ${activeTab === "projects" ? "bg-white text-blue-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+            className={`flex-1 min-w-fit px-3 py-1.5 text-xs font-bold rounded-lg border flex justify-center items-center space-x-1.5 transition-all shrink-0 ${activeTab === "projects" ? "active bg-slate-900 text-white border-slate-900 shadow-xs" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"}`}
           >
             <FolderOpen size={14} />
             <span>Mes Projets ({projects.length})</span>
@@ -513,7 +563,7 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t("Rechercher dans vos projets...", "Rechercher dans vos projets...")}
+                placeholder={t("common.searchProjectsPlaceholder")}
                 className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 bg-white outline-none"
               />
             </div>
@@ -525,7 +575,7 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
               className="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold flex items-center justify-center space-x-1.5 transition-colors shrink-0 shadow-sm"
             >
               <Plus size={16} />
-              <span>{t("Nouveau projet", "Nouveau projet")}</span>
+              <span>{t("common.newProject")}</span>
             </button>
           </div>
 
@@ -567,7 +617,7 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
                           <button
                             onClick={() => handleRenameProject(proj.id, editingProjectName)}
                             className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
-                            title={t("Sauvegarder", "Sauvegarder")}
+                            title={t("common.save")}
                           >
                             <Check size={14} />
                           </button>
@@ -586,7 +636,7 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
                               setEditingProjectName(proj.name);
                             }}
                             className="text-slate-400 hover:text-slate-600 p-1 rounded shrink-0"
-                            title={t("Renommer le projet", "Renommer le projet")}
+                            title={t("common.renameProject")}
                           >
                             <Edit2 size={13} />
                           </button>
@@ -597,14 +647,14 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
                         <button
                           onClick={() => handleDuplicateProject(proj.id)}
                           className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded transition-colors"
-                          title={t("Dupliquer le projet", "Dupliquer le projet")}
+                          title={t("common.duplicateProject")}
                         >
                           <Copy size={14} />
                         </button>
                         <button
                           onClick={() => handleDeleteProject(proj.id)}
                           className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
-                          title={t("Supprimer le projet", "Supprimer le projet")}
+                          title={t("common.deleteProject")}
                         >
                           <Trash2 size={14} />
                         </button>
@@ -701,7 +751,7 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
                     handleSendMessage();
                   }
                 }}
-                placeholder={t("Posez une question...", "Posez une question...")}
+                placeholder={t("common.askQuestionPlaceholder")}
                 className="flex-1 max-h-32 min-h-[40px] text-sm p-2 border border-slate-300 rounded-md focus:ring-1 focus:ring-blue-500 outline-none resize-y"
               />
               
@@ -731,12 +781,12 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
                   type="text"
                   value={documentTitle}
                   onChange={(e) => setDocumentTitle(e.target.value)}
-                  placeholder={t("Ex: Contrat", "Ex: Contrat")}
+                  placeholder={t("common.documentTitlePlaceholder")}
                   className="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm text-slate-700 bg-white pointer-events-auto cursor-text relative z-50"
                 />
               </div>
               <div className="w-[120px]">
-                <label className="text-xs font-bold text-slate-700 mb-2 uppercase block whitespace-nowrap overflow-hidden text-ellipsis" title={t("Caractères max par page", "Caractères max par page")}>Max Car./Page</label>
+                <label className="text-xs font-bold text-slate-700 mb-2 uppercase block whitespace-nowrap overflow-hidden text-ellipsis" title={t("common.maxCharsPerPage")}>Max Car./Page</label>
                 <input 
                   type="number"
                   value={charsPerPageInput}
@@ -752,7 +802,7 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
               <textarea
                 value={generateInput}
                 onChange={(e) => setGenerateInput(e.target.value)}
-                placeholder={t("Ex: Rédige une lettre de mise en demeure pour loyer impayé...", "Ex: Rédige une lettre de mise en demeure pour loyer impayé...")}
+                placeholder={t("common.aiWritePromptPlaceholder")}
                 className="w-full h-full p-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none text-sm text-slate-700 bg-white pointer-events-auto cursor-text relative z-50"
               />
             </div>
@@ -793,17 +843,17 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
               {generatingMode === "create" ? (
                 <>
                   <Loader2 size={16} className="animate-spin" />
-                  <span>{t("Génération...", "Génération...")}</span>
+                  <span>{t("common.generating")}</span>
                 </>
               ) : generationSuccess ? (
                 <>
                   <CheckCircle size={16} />
-                  <span>{t("Nouveau document créé !", "Nouveau document créé !")}</span>
+                  <span>{t("common.newDocumentCreated")}</span>
                 </>
               ) : (
                 <>
                   <FileText size={16} />
-                  <span>{t("Nouveau document (Nommer & Sauvegarder)", "Nouveau document (Nommer & Sauvegarder)")}</span>
+                  <span>{t("common.newDocumentNameSave")}</span>
                 </>
               )}
             </button>
@@ -826,17 +876,17 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
               {generatingMode === "insert" ? (
                 <>
                   <Loader2 size={16} className="animate-spin" />
-                  <span>{t("Génération...", "Génération...")}</span>
+                  <span>{t("common.generating")}</span>
                 </>
               ) : generationSuccess ? (
                 <>
                   <CheckCircle size={16} />
-                  <span>{t("Ajouté !", "Ajouté !")}</span>
+                  <span>{t("common.added")}</span>
                 </>
               ) : (
                 <>
                   <FileText size={16} />
-                  <span>{t("Ajouter au document actuel (Continuer)", "Ajouter au document actuel (Continuer)")}</span>
+                  <span>{t("common.appendToCurrentDocument")}</span>
                 </>
               )}
             </button>
@@ -859,17 +909,17 @@ export default function AIAssistantPanel({ documentContent, onReplaceContent, on
               {generatingMode === "replace" ? (
                 <>
                   <Loader2 size={16} className="animate-spin" />
-                  <span>{t("Génération...", "Génération...")}</span>
+                  <span>{t("common.generating")}</span>
                 </>
               ) : generationSuccess ? (
                 <>
                   <CheckCircle size={16} />
-                  <span>{t("Remplacé !", "Remplacé !")}</span>
+                  <span>{t("common.replaced")}</span>
                 </>
               ) : (
                 <>
                   <AlertCircle size={16} />
-                  <span>{t("Écraser le document (Nouveau)", "Écraser le document (Nouveau)")}</span>
+                  <span>{t("common.overwriteDocumentNew")}</span>
                 </>
               )}
             </button>

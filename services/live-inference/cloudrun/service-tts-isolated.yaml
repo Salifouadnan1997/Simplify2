@@ -1,0 +1,90 @@
+# Cloud Run Service Specification — Simplify Live Isolated TTS Worker [STAGING]
+# Target Region: europe-west1 (Tier 1 pricing)
+# Target Project: Dedicated Staging GCP Project (NEVER vendoo-dfbad production)
+# Phase 1 Models: Isolated Piper ONNX ONLY — FR (fr_FR-mls-medium, CC-BY-4.0) & EN (en_US-libritts-high, CC-BY-4.0); Kokoro-82M excluded
+# Security:
+#   - run.googleapis.com/ingress: internal (only reachable over internal VPC + Private Google Access)
+#   - IAM authentication (--no-allow-unauthenticated, OIDC ID token required from simplify-live-core-sa)
+#   - Application authentication (X-Simplify-Internal-Secret from Secret Manager)
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: simplify-live-tts-isolated-staging
+  annotations:
+    run.googleapis.com/ingress: internal
+    run.googleapis.com/launch-stage: GA
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "1"
+        run.googleapis.com/cpu-throttling: "true"
+        run.googleapis.com/startup-cpu-boost: "true"
+        run.googleapis.com/execution-environment: gen2
+        run.googleapis.com/network-interfaces: '[{"network":"default","subnetwork":"default"}]'
+        run.googleapis.com/vpc-access-egress: all-traffic
+    spec:
+      containerConcurrency: 6
+      timeoutSeconds: 45
+      serviceAccountName: simplify-live-tts-sa@STAGING_PROJECT_ID.iam.gserviceaccount.com
+      volumes:
+        - name: gcs-tts-models
+          csi:
+            driver: gcsfuse.run.googleapis.com
+            readOnly: true
+            volumeAttributes:
+              bucketName: STAGING_PROJECT_ID-simplify-live-tts-staging
+      containers:
+        - image: europe-west1-docker.pkg.dev/STAGING_PROJECT_ID/simplify-live-staging/simplify-live-tts-isolated:staging
+          ports:
+            - name: http1
+              containerPort: 8101
+          resources:
+            limits:
+              cpu: "2000m"
+              memory: "2Gi"
+          env:
+            - name: SIMPLIFY_LIVE_TTS_CACHE
+              value: "/tts-models"
+            - name: SIMPLIFY_LIVE_MAX_TTS_MODELS
+              value: "2"
+            - name: SIMPLIFY_LIVE_ENABLE_PIPER
+              value: "true"
+            - name: SIMPLIFY_LIVE_REQUIRE_INTERNAL_SECRET
+              value: "true"
+            - name: SIMPLIFY_LIVE_REQUIRE_VERIFY_SHA256
+              value: "true"
+            - name: SIMPLIFY_LIVE_RATE_LIMIT_PER_MIN
+              value: "240"
+            - name: ENABLE_CHATTERBOX_GPU
+              value: "false"
+            - name: SIMPLIFY_LIVE_INTERNAL_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: simplify-live-internal-secret-staging
+                  key: latest
+          volumeMounts:
+            - name: gcs-tts-models
+              mountPath: /tts-models
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8101
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8101
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8101
+            periodSeconds: 15
+            timeoutSeconds: 10
+            failureThreshold: 3

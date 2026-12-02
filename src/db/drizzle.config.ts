@@ -1,5 +1,5 @@
-import { defineConfig } from "drizzle-kit";
 import * as dotenv from "dotenv";
+const defineConfig = <T>(config: T): T => config;
 
 // Load environment variables from .env file.
 dotenv.config();
@@ -23,6 +23,12 @@ if (!password) {
 }
 console.log(`Using user: ${user} to connect to database.`);
 
+const isLocalSqlHost =
+  !sqlHost ||
+  sqlHost.startsWith('/') ||
+  sqlHost.includes('localhost') ||
+  sqlHost.includes('127.0.0.1');
+
 export default defineConfig({
   schema: "./src/db/schema.ts",
   out: "./drizzle", // Output directory for migrations.
@@ -33,7 +39,12 @@ export default defineConfig({
     user: user,
     password: password,
     database: sqlDbName,
-    ssl: false,
+    ssl: isLocalSqlHost
+      ? false
+      : {
+          rejectUnauthorized:
+            String(process.env.PG_SSL_INSECURE_ALLOW_SELF_SIGNED || '').trim().toLowerCase() !== 'true',
+        },
   },
   verbose: true,
 });

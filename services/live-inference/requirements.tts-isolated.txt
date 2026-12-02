@@ -1,0 +1,20 @@
+# Simplify Live — Isolated TTS Worker Dependencies
+# Executed strictly inside a separate HTTP container (simplify-live-tts-isolated)
+# to isolate any GPL-3.0 G2P dependencies (espeak-ng, phonemizer, pykakasi)
+# away from the main Simplify Node.js application and core ASR/MT service.
+
+fastapi==0.115.8
+uvicorn[standard]==0.34.0
+pydantic==2.10.6
+numpy>=1.26.4,<2.0.0
+soundfile==0.13.1
+onnxruntime==1.20.1
+piper-tts==1.2.0
+
+# Excluded from Phase 1 staging & commercial production (PENDING_LEGAL_VERIFICATION / ff_siwis SIWIS NC conflict):
+# kokoro-onnx==0.4.7
+
+# Optional GPU profile for Arabic / Swahili (Chatterbox Multilingual MIT, 0.5B params):
+# Install only when GPU image build arg ENABLE_CHATTERBOX_GPU=true is passed:
+# chatterbox-tts>=0.1.7
+

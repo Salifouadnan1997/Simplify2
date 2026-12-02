@@ -16,14 +16,13 @@ const SYMBOLS = [
   "œ", "ô", "ö", "ò", "ù", "ú", "ü", "û", "ï", "ì", "à", "á", "â", "æ", "Ç", "è", "é", "ê", "À", "Á", "Â", "Ã", "Ä", "Å", "Æ", "È", "É", "Ê", "Ë", "Ì", "Í", "Î", "Ï", "Ñ", "Ò", "Ó", "Ô", "Õ", "Ö", "Ø", "Ù", "Ú", "Û", "Ü", "Ý", "Ÿ", "ã", "ä", "å", "ç", "ë", "í", "î", "ñ", "ó", "õ", "ø", "ý", "ÿ", "Œ", "Š", "š", "Ž", "ž", "٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩", "ا", "ب", "ت", "ث", "ج", "ح", "خ", "د", "ذ", "ر", "ز", "س", "ش", "ص", "ض", "ط", "ظ", "ع", "غ", "ف", "ق", "ك", "ل", "م", "ن", "هـ", "و", "ي", "ء", "آ", "أ", "إ", "ؤ", "ئ", "ة", "ى", "َ", "ً", "ُ", "ٌ", "ِ", "ٍ", "ْ", "ّ", "ٰ", "ۖ", "ۗ", "ۚ", "ۛ", "ɑ", "ɐ", "ɒ", "ɓ", "ɔ", "ɕ", "ç", "ɗ", "ð", "ə", "ɘ", "ɛ", "ɜ", "ɞ", "ɟ", "ɡ", "ɢ", "ɣ", "ɤ", "ɥ", "ɦ", "ɧ", "ɨ", "ɪ", "ɫ", "ɬ", "ɭ", "ɮ", "ɯ", "ɰ", "ɱ", "ɲ", "ɳ", "ŋ", "ɵ", "ø", "ɶ", "ɸ", "ɹ", "ɺ", "ɻ", "ɽ", "ɾ", "ʀ", "ʁ", "ʂ", "ʃ", "ʈ", "ʉ", "ʊ", "ʋ", "ʌ", "ʍ", "χ", "ʎ", "ʏ", "ʐ", "ʑ", "ʒ", "ʔ", "ʕ", "ʡ", "ʢ", "ʘ", "ǀ", "ǁ", "ǂ", "ǃ", "ˈ", "ˌ", "ː", "ˑ", "̆", "̃"
 ];
 
-export default function SymbolBand() {
+export default React.memo(function SymbolBand() {
   const { t } = useTranslation();
   const [visible, setVisible] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleShow = () => {
-      console.log("SymbolBand: voice-punctuation event received");
       setVisible(true);
     };
     window.addEventListener("voice-punctuation", handleShow);
@@ -51,9 +50,9 @@ export default function SymbolBand() {
       <div className="flex justify-between items-center mb-1 px-1 pb-1 border-b border-slate-100">
         <span className="text-[10px] sm:text-xs font-bold text-slate-600 uppercase tracking-wider flex items-center">
           <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-blue-500 mr-2 animate-pulse"></span>
-          {t("Symboles & Ponctuation", "Symboles & Ponctuation")}
+          {t("common.symbolsAndPunctuation")}
         </span>
-        <button onMouseDown={(e) => e.preventDefault()} onClick={() => setVisible(false)} className="text-slate-400 hover:text-red-500 bg-slate-100 hover:bg-slate-200 p-1 sm:p-1.5 rounded-full transition-colors" title={t("Fermer", "Fermer")}>
+        <button onMouseDown={(e) => e.preventDefault()} onClick={() => setVisible(false)} className="text-slate-400 hover:text-red-500 bg-slate-100 hover:bg-slate-200 p-1 sm:p-1.5 rounded-full transition-colors" title={t("common.close")}>
           <X size={14} className="sm:w-4 sm:h-4" />
         </button>
       </div>
@@ -69,8 +68,13 @@ export default function SymbolBand() {
         
         <div 
           ref={scrollRef}
-          className="flex overflow-x-auto p-1 scrollbar-hide snap-x mx-4 sm:mx-0"
+          className="flex overflow-x-auto p-1 scrollbar-hide snap-x mx-4 sm:mx-0 touch-pan-x"
           style={{ scrollbarWidth: 'none', msOverflowStyle: 'none', WebkitOverflowScrolling: 'touch' }}
+          onWheel={(e) => {
+            if (e.deltaY !== 0 && !e.shiftKey) {
+              e.currentTarget.scrollLeft += e.deltaY;
+            }
+          }}
         >
           <div className="grid grid-rows-4 sm:grid-rows-3 gap-1 sm:gap-1.5 grid-flow-col">
             {SYMBOLS.map((sym, i) => (
@@ -101,4 +105,4 @@ export default function SymbolBand() {
       `}} />
     </div>
   );
-}
+});

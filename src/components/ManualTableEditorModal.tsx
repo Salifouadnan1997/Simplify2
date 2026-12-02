@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { X, Plus, Trash2, Save, FileSpreadsheet, Info, Check, CornerDownRight, Calculator, Sigma, Sparkles, HelpCircle, Download, AlertCircle } from "lucide-react";
 import { evaluateCell, idxToColStr, validateTableCell, exportTableToCSV, buildTotalOrAverageRow, evaluateTableCellDisplay } from "../utils/tableUtils";
 
@@ -13,6 +14,7 @@ export default function ManualTableEditorModal({
   onClose,
   onSave
 }: ManualTableEditorModalProps) {
+  const { t } = useTranslation();
   let parsedData = {
     headers: ["A", "B", "C"],
     rows: [
@@ -168,13 +170,13 @@ export default function ManualTableEditorModal({
             </div>
             <div>
               <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                Tableau & Calculs Automatiques
+                {t("manualTable.headerTitle")}
                 <span className="text-[10px] bg-emerald-100 text-emerald-800 font-extrabold px-2 py-0.5 rounded-full uppercase tracking-wider">
-                  Moteur Excel Intégré
+                  {t("manualTable.excelBadge")}
                 </span>
               </h2>
               <p className="text-xs text-slate-500">
-                Saisissez vos données, insérez des formules (<code className="font-mono text-indigo-600 font-bold">=SOMME</code>, <code className="font-mono text-indigo-600 font-bold">=MOYENNE</code>, <code className="font-mono text-indigo-600 font-bold">=B2*C2</code>) et visualisez les résultats instantanément.
+                {t("manualTable.headerDescPrefix")}<code className="font-mono text-indigo-600 font-bold">=SOMME</code>, <code className="font-mono text-indigo-600 font-bold">=MOYENNE</code>, <code className="font-mono text-indigo-600 font-bold">=B2*C2</code>{t("manualTable.headerDescSuffix")}
               </p>
             </div>
           </div>
@@ -191,43 +193,43 @@ export default function ManualTableEditorModal({
           {/* Automatic calculation helpers */}
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-extrabold text-indigo-900 flex items-center gap-1 mr-1">
-              <Sigma className="w-4 h-4 text-indigo-600" /> Calculs Rapides :
+              <Sigma className="w-4 h-4 text-indigo-600" /> {t("manualTable.quickCalcLabel")}
             </span>
 
             <button
               onClick={handleAddTotalRow}
               className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
-              title="Ajoute une ligne de Total avec la formule =SOMME pour toutes les colonnes"
+              title={t("manualTable.addTotalRowTitle")}
             >
               <Sigma className="w-3.5 h-3.5" />
-              <span>+ Ligne Total (=SOMME)</span>
+              <span>{t("manualTable.addTotalRowBtn")}</span>
             </button>
 
             <button
               onClick={handleAddTotalAllColsRow}
               className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
-              title="Calculer la somme de toutes les colonnes"
+              title={t("manualTable.sumAllColsTitle")}
             >
               <Sigma className="w-3.5 h-3.5" />
-              <span>Somme des Colonnes (=SOMME)</span>
+              <span>{t("manualTable.sumAllColsBtn")}</span>
             </button>
 
             <button
               onClick={handleAutoMultiplyRow}
               className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
-              title="Remplit la dernière colonne avec la formule de produit =B{ligne}*C{ligne} (ex: Quantité x Prix)"
+              title={t("manualTable.autoMultiplyTitle")}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Qté × Prix (=B*C)</span>
+              <span>{t("manualTable.autoMultiplyBtn")}</span>
             </button>
 
             <button
               onClick={handleAddAverageRow}
               className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
-              title="Ajoute une ligne avec la formule =MOYENNE pour chaque colonne"
+              title={t("manualTable.addAvgRowTitle")}
             >
               <Calculator className="w-3.5 h-3.5" />
-              <span>+ Ligne Moyenne</span>
+              <span>{t("manualTable.addAvgRowBtn")}</span>
             </button>
 
             <button
@@ -235,21 +237,21 @@ export default function ManualTableEditorModal({
               className="px-2.5 py-1.5 bg-white hover:bg-indigo-100 text-indigo-800 font-bold rounded-lg border border-indigo-200 transition-colors flex items-center gap-1 cursor-pointer ml-1"
             >
               <HelpCircle className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Guide Formules</span>
+              <span>{t("manualTable.formulaGuideBtn")}</span>
             </button>
           </div>
 
           {/* Quick theme colors select */}
           <div className="flex items-center space-x-2">
-            <span className="font-bold text-slate-600 whitespace-nowrap">Thème :</span>
+            <span className="font-bold text-slate-600 whitespace-nowrap">{t("manualTable.themeLabel")}</span>
             <div className="flex gap-1.5">
               {[
-                { id: "indigo", bg: "bg-indigo-500", label: "Indigo" },
-                { id: "emerald", bg: "bg-emerald-500", label: "Émeraude" },
-                { id: "rose", bg: "bg-rose-500", label: "Rose" },
-                { id: "amber", bg: "bg-amber-500", label: "Ambre" },
-                { id: "blue", bg: "bg-blue-500", label: "Bleu" },
-                { id: "dark", bg: "bg-slate-800", label: "Sombre" },
+                { id: "indigo", bg: "bg-indigo-500", label: t("manualTable.themeIndigo") },
+                { id: "emerald", bg: "bg-emerald-500", label: t("manualTable.themeEmerald") },
+                { id: "rose", bg: "bg-rose-500", label: t("manualTable.themeRose") },
+                { id: "amber", bg: "bg-amber-500", label: t("manualTable.themeAmber") },
+                { id: "blue", bg: "bg-blue-500", label: t("manualTable.themeBlue") },
+                { id: "dark", bg: "bg-slate-800", label: t("manualTable.themeDark") },
               ].map((theme) => (
                 <button
                   key={theme.id}
@@ -267,7 +269,7 @@ export default function ManualTableEditorModal({
           <div className="px-6 py-4 bg-slate-900 text-white text-xs border-b border-slate-800 animate-fade-in">
             <div className="flex items-center justify-between mb-2">
               <span className="font-extrabold text-amber-400 flex items-center gap-1.5 uppercase text-[11px] tracking-wide">
-                <Info className="w-4 h-4" /> Syntaxes des Formules Automatiques Supportées :
+                <Info className="w-4 h-4" /> {t("manualTable.guideHeading")}
               </span>
               <button onClick={() => setShowFormulaHelp(false)} className="text-slate-400 hover:text-white">
                 <X className="w-4 h-4" />
@@ -275,22 +277,22 @@ export default function ManualTableEditorModal({
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px] font-mono">
               <div className="bg-slate-800/80 p-2.5 rounded border border-slate-700">
-                <span className="text-emerald-400 font-bold font-sans block mb-1">📐 Somme & Moyenne :</span>
-                <div><code className="text-amber-300">=SOMME(B1:B5)</code> : Somme de la plage B1 à B5</div>
-                <div><code className="text-amber-300">=MOYENNE(B1:B5)</code> : Moyenne de B1 à B5</div>
-                <div><code className="text-amber-300">=SUM(B1; B3)</code> : Somme de cellules isolées</div>
+                <span className="text-emerald-400 font-bold font-sans block mb-1">{t("manualTable.guideSumTitle")}</span>
+                <div><code className="text-amber-300">=SOMME(B1:B5)</code> : {t("manualTable.guideSumRange")}</div>
+                <div><code className="text-amber-300">=MOYENNE(B1:B5)</code> : {t("manualTable.guideAvgRange")}</div>
+                <div><code className="text-amber-300">=SUM(B1; B3)</code> : {t("manualTable.guideSumCells")}</div>
               </div>
 
               <div className="bg-slate-800/80 p-2.5 rounded border border-slate-700">
-                <span className="text-blue-400 font-bold font-sans block mb-1">✖️ Opérations & Lignes :</span>
-                <div><code className="text-amber-300">=B2*C2</code> : Multiplie Quantité (B2) x Prix (C2)</div>
-                <div><code className="text-amber-300">=B2*1.20</code> : Calcule le montant TTC (+20% TVA)</div>
-                <div><code className="text-amber-300">=B2+C2-D2</code> : Addition & soustraction</div>
+                <span className="text-blue-400 font-bold font-sans block mb-1">{t("manualTable.guideOpsTitle")}</span>
+                <div><code className="text-amber-300">=B2*C2</code> : {t("manualTable.guideMulRow")}</div>
+                <div><code className="text-amber-300">=B2*1.20</code> : {t("manualTable.guideVat")}</div>
+                <div><code className="text-amber-300">=B2+C2-D2</code> : {t("manualTable.guideAddSub")}</div>
               </div>
 
               <div className="bg-slate-800/80 p-2.5 rounded border border-slate-700">
-                <span className="text-purple-400 font-bold font-sans block mb-1">📊 Min, Max & Arrondi :</span>
-                <div><code className="text-amber-300">=PRODUIT(B2:C2)</code> : Produit des valeurs</div>
+                <span className="text-purple-400 font-bold font-sans block mb-1">{t("manualTable.guideStatsTitle")}</span>
+                <div><code className="text-amber-300">=PRODUIT(B2:C2)</code> : {t("manualTable.guideProduct")}</div>
                 <div><code className="text-amber-300">=MAX(B1:B5)</code> / <code className="text-amber-300">=MIN(B1:B5)</code></div>
                 <div><code className="text-amber-300">=ARRONDI(SOMME(B1:B5); 2)</code></div>
               </div>
@@ -323,7 +325,7 @@ export default function ManualTableEditorModal({
                         <button
                           onClick={() => handleRemoveCol(cIdx)}
                           className="text-slate-400 hover:text-red-500 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity ml-1"
-                          title="Supprimer la colonne"
+                          title={t("manualTable.removeColTitle")}
                         >
                           <X className="w-3 h-3" />
                         </button>
@@ -337,7 +339,7 @@ export default function ManualTableEditorModal({
                     <button
                       onClick={handleAddCol}
                       className="p-1.5 bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-600 rounded-lg transition-colors cursor-pointer"
-                      title="Ajouter une colonne"
+                      title={t("manualTable.addColTitle")}
                     >
                       <Plus className="w-3 h-3" />
                     </button>
@@ -353,7 +355,7 @@ export default function ManualTableEditorModal({
                       <button
                         onClick={() => handleRemoveRow(rIdx)}
                         className="hidden group-hover:inline-flex text-red-500 hover:bg-red-50 p-1 rounded transition-colors absolute inset-0 items-center justify-center cursor-pointer"
-                        title="Supprimer la ligne"
+                        title={t("manualTable.removeRowTitle")}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -381,7 +383,7 @@ export default function ManualTableEditorModal({
                               <div className="flex items-center justify-between text-[9px] text-emerald-800 bg-emerald-50/90 px-1.5 py-0.5 rounded mt-1 border border-emerald-200/80 font-mono font-bold shadow-2xs">
                                 <span className="flex items-center gap-0.5 text-[8px] text-emerald-600">
                                   <CornerDownRight className="w-2.5 h-2.5 shrink-0" />
-                                  Résultat:
+                                  {t("manualTable.resultLabel")}
                                 </span>
                                 <span className="text-emerald-900 bg-emerald-100/90 px-1 rounded font-extrabold">
                                   {evaluateCell(cell, rows)}
@@ -394,7 +396,7 @@ export default function ManualTableEditorModal({
                                 <div className="flex items-center justify-between text-[9px] text-emerald-900 bg-emerald-100/90 px-1.5 py-1 rounded mt-1 border border-emerald-300 font-mono font-bold shadow-2xs">
                                   <span className="flex items-center gap-1 text-[8.5px] text-emerald-800">
                                     <Check className="w-3 h-3 text-emerald-700 shrink-0" />
-                                    Total Validé
+                                    {t("manualTable.totalValidated")}
                                   </span>
                                   <span className="bg-emerald-200/90 text-emerald-950 px-1 rounded font-extrabold">
                                     {valRes.cellVal}
@@ -404,10 +406,10 @@ export default function ManualTableEditorModal({
                                 <div className="flex items-center justify-between text-[9px] text-amber-950 bg-amber-100 px-1.5 py-1 rounded mt-1 border border-amber-400 font-mono font-bold shadow-2xs">
                                   <span className="flex items-center gap-0.5 text-[8.5px] text-amber-900 font-bold">
                                     <AlertCircle className="w-3 h-3 text-amber-600 shrink-0" />
-                                    Écart
+                                    {t("manualTable.discrepancy")}
                                   </span>
-                                  <span className="bg-amber-200 text-amber-950 px-1 rounded font-extrabold" title={`Attendu: ${valRes.expectedSum}`}>
-                                    {valRes.cellVal} (Att: {valRes.expectedSum})
+                                  <span className="bg-amber-200 text-amber-950 px-1 rounded font-extrabold" title={t("manualTable.expectedTitle", { val: valRes.expectedSum })}>
+                                    {valRes.cellVal} ({t("manualTable.expectedShort", { val: valRes.expectedSum })})
                                   </span>
                                 </div>
                               )
@@ -430,7 +432,7 @@ export default function ManualTableEditorModal({
                 className="flex items-center space-x-2 px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold transition-all shadow-md cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>Ajouter une ligne</span>
+                <span>{t("manualTable.addRowBtn")}</span>
               </button>
 
               <button
@@ -438,7 +440,7 @@ export default function ManualTableEditorModal({
                 className="flex items-center space-x-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-all shadow-md cursor-pointer"
               >
                 <Sigma className="w-4 h-4" />
-                <span>Ajouter Ligne Total (=SOMME)</span>
+                <span>{t("manualTable.addTotalRowLargeBtn")}</span>
               </button>
 
               <button
@@ -446,12 +448,12 @@ export default function ManualTableEditorModal({
                 className="flex items-center space-x-2 px-4 py-2 bg-green-700 hover:bg-green-800 text-white rounded-lg text-xs font-bold transition-all shadow-md cursor-pointer"
               >
                 <Download className="w-4 h-4" />
-                <span>Exporter en Excel (.CSV)</span>
+                <span>{t("manualTable.exportCsvBtn")}</span>
               </button>
             </div>
 
             <div className="text-xs text-slate-500 font-semibold">
-              Dimensions : <span className="text-indigo-600 font-bold">{rows.length}</span> lignes × <span className="text-indigo-600 font-bold">{headers.length}</span> colonnes
+              {t("manualTable.dimensionsPrefix")} <span className="text-indigo-600 font-bold">{rows.length}</span> {t("manualTable.rowsWord")} × <span className="text-indigo-600 font-bold">{headers.length}</span> {t("manualTable.colsWord")}
             </div>
           </div>
         </div>
@@ -463,7 +465,7 @@ export default function ManualTableEditorModal({
             className="px-4 py-2.5 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors flex items-center space-x-2 cursor-pointer"
           >
             <Download className="w-4 h-4 text-emerald-600" />
-            <span>Exporter en Format Excel / CSV</span>
+            <span>{t("manualTable.exportExcelCsvFooterBtn")}</span>
           </button>
 
           <div className="flex items-center space-x-3">
@@ -471,14 +473,14 @@ export default function ManualTableEditorModal({
               onClick={onClose}
               className="px-5 py-2.5 text-sm font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
             >
-              Annuler
+              {t("manualTable.cancelBtn")}
             </button>
             <button
               onClick={handleSave}
               className="px-6 py-2.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-all flex items-center space-x-2 shadow-lg shadow-indigo-500/20 cursor-pointer"
             >
               <Save className="w-4 h-4" />
-              <span>Appliquer les Calculs & Enregistrer</span>
+              <span>{t("manualTable.saveBtn")}</span>
             </button>
           </div>
         </div>

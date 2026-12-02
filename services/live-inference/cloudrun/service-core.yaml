@@ -1,0 +1,102 @@
+# Cloud Run Service Specification — Simplify Live Core Inference (ASR + MT) [STAGING]
+# Target Region: europe-west1 (Tier 1 pricing)
+# Target Project: Dedicated Staging GCP Project (NEVER vendoo-dfbad production)
+# Security:
+#   - run.googleapis.com/ingress: internal (blocks external internet access)
+#   - IAM authentication (--no-allow-unauthenticated, OIDC ID token required)
+#   - Application authentication (X-Simplify-Internal-Secret from Secret Manager)
+#   - Direct VPC Egress (all-traffic + Private Google Access on default subnet) so *.run.app calls stay inside Google's internal network and satisfy ingress: internal on simplify-live-tts-isolated-staging
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: simplify-live-core-staging
+  annotations:
+    run.googleapis.com/ingress: internal
+    run.googleapis.com/launch-stage: GA
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "1"
+        run.googleapis.com/cpu-throttling: "true"
+        run.googleapis.com/startup-cpu-boost: "true"
+        run.googleapis.com/execution-environment: gen2
+        run.googleapis.com/network-interfaces: '[{"network":"default","subnetwork":"default"}]'
+        run.googleapis.com/vpc-access-egress: all-traffic
+    spec:
+      containerConcurrency: 4
+      timeoutSeconds: 60
+      serviceAccountName: simplify-live-core-sa@STAGING_PROJECT_ID.iam.gserviceaccount.com
+      volumes:
+        - name: gcs-models
+          csi:
+            driver: gcsfuse.run.googleapis.com
+            readOnly: true
+            volumeAttributes:
+              bucketName: STAGING_PROJECT_ID-simplify-live-models-staging
+      containers:
+        - image: europe-west1-docker.pkg.dev/STAGING_PROJECT_ID/simplify-live-staging/simplify-live-core:staging
+          ports:
+            - name: http1
+              containerPort: 8100
+          resources:
+            limits:
+              cpu: "4000m"
+              memory: "8Gi"
+          env:
+            - name: SIMPLIFY_LIVE_PROFILE
+              value: "cpu"
+            - name: SIMPLIFY_LIVE_MODEL_CACHE
+              value: "/models"
+            - name: SIMPLIFY_LIVE_MAX_LOADED_MODELS
+              value: "2"
+            - name: SIMPLIFY_LIVE_MT_ENGINE
+              value: "m2m100-418m-ct2"
+            - name: SIMPLIFY_LIVE_TTS_URL
+              value: "REPLACE_WITH_TTS_ISOLATED_STAGING_URL"
+            - name: SIMPLIFY_LIVE_CLOUD_RUN_OIDC
+              value: "true"
+            - name: SIMPLIFY_LIVE_ENABLE_PIPER
+              value: "true"
+            - name: SIMPLIFY_LIVE_REQUIRE_INTERNAL_SECRET
+              value: "true"
+            - name: SIMPLIFY_LIVE_REQUIRE_VERIFY_SHA256
+              value: "true"
+            - name: SIMPLIFY_LIVE_MAX_AUDIO_BYTES
+              value: "5242880"
+            - name: SIMPLIFY_LIVE_MAX_AUDIO_SECONDS
+              value: "30"
+            - name: SIMPLIFY_LIVE_RATE_LIMIT_PER_MIN
+              value: "180"
+            - name: OMP_NUM_THREADS
+              value: "4"
+            - name: SIMPLIFY_LIVE_INTERNAL_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: simplify-live-internal-secret-staging
+                  key: latest
+          volumeMounts:
+            - name: gcs-models
+              mountPath: /models
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8100
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8100
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8100
+            periodSeconds: 15
+            timeoutSeconds: 10
+            failureThreshold: 3

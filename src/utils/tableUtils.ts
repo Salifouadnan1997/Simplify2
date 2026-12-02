@@ -1,3 +1,125 @@
+import { saveAs } from 'file-saver';
+import { buildXlsxBuffer } from '../lib/excelWorkbook';
+
+function evaluateSafeArithmeticExpression(rawExpr: string): number {
+  const expr = String(rawExpr || '').trim();
+  if (!expr || expr.length > 1000) return NaN;
+  if (!/^[0-9.+\-*/()\s]+$/.test(expr)) return NaN;
+
+  let pos = 0;
+  const maxDepth = 64;
+
+  const skipWs = () => {
+    while (pos < expr.length && /\s/.test(expr[pos])) pos++;
+  };
+
+  const parseNumber = (): number => {
+    skipWs();
+    const start = pos;
+    let seenDot = false;
+    while (pos < expr.length) {
+      const ch = expr[pos];
+      if (ch >= '0' && ch <= '9') {
+        pos++;
+      } else if (ch === '.' && !seenDot) {
+        seenDot = true;
+        pos++;
+      } else {
+        break;
+      }
+    }
+    if (pos === start) return NaN;
+    const num = Number(expr.slice(start, pos));
+    return Number.isFinite(num) ? num : NaN;
+  };
+
+  const parseExpression = (depth: number): number => {
+    if (depth > maxDepth) return NaN;
+    let left = parseTerm(depth + 1);
+    if (Number.isNaN(left)) return NaN;
+    while (true) {
+      skipWs();
+      const op = expr[pos];
+      if (op !== '+' && op !== '-') break;
+      pos++;
+      const right = parseTerm(depth + 1);
+      if (Number.isNaN(right)) return NaN;
+      left = op === '+' ? left + right : left - right;
+    }
+    return left;
+  };
+
+  const parseTerm = (depth: number): number => {
+    if (depth > maxDepth) return NaN;
+    let left = parsePower(depth + 1);
+    if (Number.isNaN(left)) return NaN;
+    while (true) {
+      skipWs();
+      const op = expr[pos];
+      if (op !== '*' && op !== '/') break;
+      if (op === '*' && expr[pos + 1] === '*') break;
+      pos++;
+      const right = parsePower(depth + 1);
+      if (Number.isNaN(right)) return NaN;
+      if (op === '/') {
+        if (right === 0) return NaN;
+        left = left / right;
+      } else {
+        left = left * right;
+      }
+    }
+    return left;
+  };
+
+  const parsePower = (depth: number): number => {
+    if (depth > maxDepth) return NaN;
+    const base = parseUnary(depth + 1);
+    if (Number.isNaN(base)) return NaN;
+    skipWs();
+    if (expr[pos] === '*' && expr[pos + 1] === '*') {
+      pos += 2;
+      const exp = parsePower(depth + 1);
+      if (Number.isNaN(exp)) return NaN;
+      const res = Math.pow(base, exp);
+      return Number.isFinite(res) ? res : NaN;
+    }
+    return base;
+  };
+
+  const parseUnary = (depth: number): number => {
+    if (depth > maxDepth) return NaN;
+    skipWs();
+    if (expr[pos] === '+') {
+      pos++;
+      return parseUnary(depth + 1);
+    }
+    if (expr[pos] === '-') {
+      pos++;
+      const v = parseUnary(depth + 1);
+      return Number.isNaN(v) ? NaN : -v;
+    }
+    return parsePrimary(depth + 1);
+  };
+
+  const parsePrimary = (depth: number): number => {
+    if (depth > maxDepth) return NaN;
+    skipWs();
+    if (expr[pos] === '(') {
+      pos++;
+      const val = parseExpression(depth + 1);
+      skipWs();
+      if (expr[pos] !== ')') return NaN;
+      pos++;
+      return val;
+    }
+    return parseNumber();
+  };
+
+  const result = parseExpression(0);
+  skipWs();
+  if (pos !== expr.length || !Number.isFinite(result)) return NaN;
+  return result;
+}
 export function colStrToIdx(colStr: string): number {
   let idx = 0;
   for (let i = 0; i < colStr.length; i++) {
@@ -240,10 +362,10 @@ export function evaluateCell(value: string, allRows: string[][], visited = new S
       return (parseFloat(p1) / 100).toString();
     });
 
-    let safeExpr = processedExpr.replace(/\^/g, "**").replace(/,/g, ".");
+    const safeExpr = processedExpr.replace(/\^/g, "**").replace(/,/g, ".");
 
-    if (/^[0-9.+\-*/()\s*]+$/.test(safeExpr)) {
-      const result = new Function(`return (${safeExpr})`)();
+    if (/^[0-9.+\-*/()\s]+$/.test(safeExpr)) {
+      const result = evaluateSafeArithmeticExpression(safeExpr);
       if (typeof result === "number" && !isNaN(result) && isFinite(result)) {
         return Number.isInteger(result) ? result.toString() : result.toFixed(2);
       }
@@ -374,34 +496,40 @@ export function buildTotalOrAverageRow(
   return { newRows, totalRowIndex: dataRowsCount };
 }
 
-export function exportTableToCSV(headers: string[], rows: string[][], filename = "tableau_donnees.csv") {
-  const csvRows: string[] = [];
-  csvRows.push(headers.map(h => `"${String(h || '').replace(/"/g, '""')}"`).join(";"));
+export async function exportTableToCSV(headers: string[], rows: string[][], filename = "tableau_donnees") {
+  const allRows = [];
+  allRows.push(headers);
   
   for (let rIdx = 0; rIdx < rows.length; rIdx++) {
     const row = rows[rIdx];
     const formattedRow = row.map((cell, cIdx) => {
-      const evalVal = evaluateTableCellDisplay(cell, rIdx, cIdx, rows);
-      return `"${evalVal.replace(/"/g, '""')}"`;
+      return evaluateTableCellDisplay(cell, rIdx, cIdx, rows);
     });
-    csvRows.push(formattedRow.join(";"));
+    allRows.push(formattedRow);
   }
-
-  const csvContent = "\uFEFF" + csvRows.join("\r\n");
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
   
-  const link = document.createElement("a");
-  link.href = url;
-  link.setAttribute("download", filename.endsWith(".csv") ? filename : `${filename}.csv`);
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  document.body.appendChild(link);
-  link.click();
-  setTimeout(() => {
-    if (document.body.contains(link)) document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  }, 10000);
+  try {
+    const excelBuffer = await buildXlsxBuffer([
+      {
+        name: "Donnees",
+        rows: allRows,
+        autoColumnWidth: true,
+      },
+    ]);
+    const blob = new Blob([excelBuffer as BlobPart], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+
+    const finalFilename = filename.endsWith(".csv")
+      ? filename.replace(".csv", ".xlsx")
+      : filename.endsWith(".xlsx")
+      ? filename
+      : `${filename}.xlsx`;
+
+    saveAs(blob, finalFilename);
+  } catch (err) {
+    console.error("Erreur lors de l'exportation Excel", err);
+  }
 }
 
 export interface CellValidationResult {

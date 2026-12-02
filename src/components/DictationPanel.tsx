@@ -1,22 +1,67 @@
 import { showErrorToast } from './ErrorToast';
 import React, { useState, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { Mic, MicOff, AlertCircle, Sparkles, RefreshCw, CheckCircle2 } from "lucide-react";
 
-// Helper to remove any word-level overlap when crossing session boundaries
-const removeOverlap = (accumulated: string, incoming: string): string => {
-  
-  const stripPunctuation = (str: string) => str.replace(/[.,;!?]/g, "");
-  const accWords = stripPunctuation(accumulated).trim().toLowerCase().split(/\s+/);
-  const incWords = stripPunctuation(incoming).trim().toLowerCase().split(/\s+/);
+// Helper to normalize words and remove any word-level overlap or repeated n-grams
+const normalizeWordForCompare = (w: string): string =>
+  w
+    .toLowerCase()
+    .replace(/['’`]/g, "'")
+    .replace(/[.,;!?:"«»()[\]{}]/g, "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
 
-  
-  if (accWords.length === 0 || incWords.length === 0) {
-    return incoming;
+const deduplicateRepeatedPhrases = (text: string): string => {
+  if (!text || !text.trim()) return text;
+  const words = text.trim().split(/\s+/);
+  if (words.length < 2) return text;
+
+  let cleaned = [...words];
+  for (let ngramLen = Math.min(8, Math.floor(cleaned.length / 2)); ngramLen >= 1; ngramLen--) {
+    let i = 0;
+    const nextPass: string[] = [];
+    while (i < cleaned.length) {
+      if (i + 2 * ngramLen <= cleaned.length) {
+        let isRepeat = true;
+        for (let k = 0; k < ngramLen; k++) {
+          if (normalizeWordForCompare(cleaned[i + k]) !== normalizeWordForCompare(cleaned[i + ngramLen + k])) {
+            isRepeat = false;
+            break;
+          }
+        }
+        if (isRepeat) {
+          i += ngramLen;
+          continue;
+        }
+      }
+      nextPass.push(cleaned[i]);
+      i++;
+    }
+    cleaned = nextPass;
   }
-  
+  return cleaned.join(" ");
+};
+
+const removeOverlap = (accumulated: string, incoming: string): string => {
+  if (!accumulated || !accumulated.trim() || !incoming || !incoming.trim()) {
+    return deduplicateRepeatedPhrases(incoming);
+  }
+
+  const cleanIncoming = deduplicateRepeatedPhrases(incoming);
+  const accRawWords = accumulated.trim().split(/\s+/);
+  const incRawWords = cleanIncoming.trim().split(/\s+/);
+  const accWords = accRawWords.map(normalizeWordForCompare).filter(Boolean);
+  const incWords = incRawWords.map(normalizeWordForCompare).filter(Boolean);
+
+  if (accWords.length === 0 || incWords.length === 0) {
+    return cleanIncoming;
+  }
+
   let maxOverlap = 0;
   const maxPossibleOverlap = Math.min(accWords.length, incWords.length);
-  
+
   for (let len = 1; len <= maxPossibleOverlap; len++) {
     let match = true;
     for (let i = 0; i < len; i++) {
@@ -31,13 +76,18 @@ const removeOverlap = (accumulated: string, incoming: string): string => {
       maxOverlap = len;
     }
   }
-  
+
   if (maxOverlap > 0) {
-    const originalIncWords = incoming.trim().split(/\s+/);
-    return originalIncWords.slice(maxOverlap).join(" ");
+    return incRawWords.slice(maxOverlap).join(" ");
   }
-  
-  return incoming;
+
+  const normAcc = accWords.join(" ");
+  const normInc = incWords.join(" ");
+  if (normAcc.endsWith(normInc)) {
+    return "";
+  }
+
+  return cleanIncoming;
 };
 
 // Formatting French dictation commands
@@ -81,6 +131,7 @@ export default function DictationPanel({
   onInsertText, 
   onInterimTranscriptChange 
 }: DictationPanelProps) {
+  const { t, i18n } = useTranslation();
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState("");
   const [interimTranscript, setInterimTranscript] = useState("");
@@ -98,7 +149,11 @@ export default function DictationPanel({
   const simulationIntervalRef = useRef<any>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const isBackendRecordingRef = useRef(false);
-  const sentences = ["Ceci est une phrase de test.", "L'intelligence artificielle est fascinante.", "Simplify automatise vos processus métiers."];
+  const sentences = [
+    t("dictationPanel.testSentence1"),
+    t("dictationPanel.testSentence2"),
+    t("dictationPanel.testSentence3"),
+  ];
   
   useEffect(() => {
     onInsertTextRef.current = onInsertText;
@@ -138,7 +193,7 @@ export default function DictationPanel({
         
         // Indicate loading
         if (onInterimTranscriptChangeRef.current) {
-          onInterimTranscriptChangeRef.current("Transcription en cours (serveur)...");
+          onInterimTranscriptChangeRef.current(i18n.t("dictationPanel.transcribingServer"));
         }
         
         try {
@@ -166,7 +221,7 @@ export default function DictationPanel({
           };
         } catch (e) {
           console.error(e);
-          setError("Erreur de transcription audio via serveur.");
+          setError(i18n.t("dictationPanel.serverTranscribeError"));
           if (onInterimTranscriptChangeRef.current) {
             onInterimTranscriptChangeRef.current("");
           }
@@ -176,14 +231,14 @@ export default function DictationPanel({
       mediaRecorder.start();
       
       if (onInterimTranscriptChangeRef.current) {
-        onInterimTranscriptChangeRef.current("Enregistrement en cours (cliquez pour terminer et transcrire)...");
+        onInterimTranscriptChangeRef.current(i18n.t("dictationPanel.recordingClickToStop"));
       }
 
     } catch (e: any) {
       if (e?.name === "NotAllowedError" || e?.name === "PermissionDeniedError") {
-        setError("L'accès au microphone est refusé. Autorisez le microphone dans les paramètres du navigateur.");
+        setError(i18n.t("dictationPanel.micDenied"));
       } else {
-        setError("Aucun microphone disponible ou accessible.");
+        setError(i18n.t("dictationPanel.noMicAvailable"));
       }
     }
   };
@@ -212,7 +267,7 @@ export default function DictationPanel({
       window.location.hostname !== "localhost" &&
       window.location.hostname !== "127.0.0.1"
     ) {
-      const msg = "La saisie vocale nécessite une connexion sécurisée (HTTPS).";
+      const msg = i18n.t("dictationPanel.httpsRequired");
       setError(msg); showErrorToast(msg);
       return;
     }
@@ -284,8 +339,13 @@ export default function DictationPanel({
       recognition.interimResults = true;
       recognition.lang = language;
 
+      const processedFinalIndices = new Set<number>();
+      let pendingInterim = "";
+
       recognition.onstart = () => {
         speechStateRef.current = 'LISTENING';
+        processedFinalIndices.clear();
+        pendingInterim = "";
         setIsListening(true);
         setError(null); 
         showErrorToast(null);
@@ -296,15 +356,15 @@ export default function DictationPanel({
         console.error("Speech Recognition Error", event.error);
         const err = event.error;
         if (err === "not-allowed") {
-          const msg = "L'accès au microphone est refusé. Autorisez le microphone dans les paramètres du navigateur.";
+          const msg = i18n.t("dictationPanel.micDenied");
           setError(msg); showErrorToast(msg);
           stopRecognition();
         } else if (err === "service-not-allowed") {
-          const msg = "La reconnaissance vocale n'est pas autorisée par ce navigateur.";
+          const msg = i18n.t("dictationPanel.serviceNotAllowed");
           setError(msg); showErrorToast(msg);
           stopRecognition();
         } else if (err === "audio-capture") {
-          const msg = "Aucun microphone disponible ou accessible.";
+          const msg = i18n.t("dictationPanel.noMicAvailable");
           setError(msg); showErrorToast(msg);
           stopRecognition();
         } else if (err === "no-speech") {
@@ -313,7 +373,7 @@ export default function DictationPanel({
           scheduleRestart(500);
         } else if (err === "network") {
           console.log("Network error. Auto-restarting in 2s...");
-          const msg = "Le service de reconnaissance vocale rencontre un problème réseau.";
+          const msg = i18n.t("dictationPanel.networkError");
           setError(msg); showErrorToast(msg);
           speechStateRef.current = 'IDLE';
           scheduleRestart(2000);
@@ -327,7 +387,30 @@ export default function DictationPanel({
       };
 
       recognition.onend = () => {
+        if (pendingInterim.trim()) {
+          const formattedText = formatDictationText(pendingInterim.trim());
+          pendingInterim = "";
+          let cleanedNewText = formattedText;
+          if (transcriptRef.current) {
+            const recentText = transcriptRef.current.slice(-400);
+            cleanedNewText = removeOverlap(recentText, formattedText);
+          } else {
+            cleanedNewText = deduplicateRepeatedPhrases(formattedText);
+          }
+          if (cleanedNewText.trim() || cleanedNewText === "\n") {
+            const suffix = cleanedNewText.endsWith("\n") ? "" : " ";
+            const connector = (transcriptRef.current && !transcriptRef.current.endsWith(" ") && !transcriptRef.current.endsWith("\n")) ? " " : "";
+            const updated = transcriptRef.current + connector + cleanedNewText + suffix;
+            setTranscript(updated);
+            transcriptRef.current = updated;
+            onInsertTextRef.current(cleanedNewText + suffix);
+          }
+          setInterimTranscript("");
+          if (onInterimTranscriptChangeRef.current) onInterimTranscriptChangeRef.current("");
+        }
+
         speechStateRef.current = 'IDLE';
+        processedFinalIndices.clear();
         if (shouldBeListeningRef.current) {
            scheduleRestart(150);
         } else {
@@ -341,6 +424,10 @@ export default function DictationPanel({
         let interim = "";
         for (let i = event.resultIndex; i < event.results.length; ++i) {
           if (event.results[i].isFinal) {
+            pendingInterim = "";
+            if (processedFinalIndices.has(i)) continue;
+            processedFinalIndices.add(i);
+
             const chunk = event.results[i][0].transcript.trim();
             if (chunk) {
               if (/^(?:symbol|symbole|symboles)s?$/i.test(chunk)) {
@@ -350,10 +437,12 @@ export default function DictationPanel({
               const formattedText = formatDictationText(chunk);
               let cleanedNewText = formattedText;
               
-              // Apply removeOverlap to prevent duplicated phrases from Web Speech API Safari bug
+              // Apply removeOverlap to prevent duplicated phrases from Web Speech API
               if (transcriptRef.current) {
-                const recentText = transcriptRef.current.slice(-300);
+                const recentText = transcriptRef.current.slice(-400);
                 cleanedNewText = removeOverlap(recentText, formattedText);
+              } else {
+                cleanedNewText = deduplicateRepeatedPhrases(formattedText);
               }
               if (cleanedNewText.trim() || cleanedNewText === "\n") {
                 const suffix = cleanedNewText.endsWith("\n") ? "" : " ";
@@ -368,35 +457,15 @@ export default function DictationPanel({
             interim += event.results[i][0].transcript;
           }
         }
+        pendingInterim = interim.trim();
         setInterimTranscript(interim);
         if (onInterimTranscriptChangeRef.current) onInterimTranscriptChangeRef.current(interim);
-        
-        if (interimFlushTimerRef.current) clearTimeout(interimFlushTimerRef.current);
-        if (interim.trim()) {
-            interimFlushTimerRef.current = setTimeout(() => {
-                const formattedText = formatDictationText(interim.trim());
-                let cleanedNewText = formattedText;
-                if (transcriptRef.current) {
-                    const recentText = transcriptRef.current.slice(-300);
-                    cleanedNewText = removeOverlap(recentText, formattedText);
-                }
-                if (cleanedNewText.trim() || cleanedNewText === "\n") {
-                    const suffix = cleanedNewText.endsWith("\n") ? "" : " ";
-                    const connector = (transcriptRef.current && !transcriptRef.current.endsWith(" ") && !transcriptRef.current.endsWith("\n")) ? " " : "";
-                    const updated = transcriptRef.current + connector + cleanedNewText + suffix;
-                    setTranscript(updated);
-                    transcriptRef.current = updated;
-                    onInsertTextRef.current(cleanedNewText + suffix);
-                }
-                setInterimTranscript("");
-                if (onInterimTranscriptChangeRef.current) onInterimTranscriptChangeRef.current("");
-            }, 1000);
-        }
       };
 
       recognitionRef.current = recognition;
     } else {
-      setError("Web Speech API non détectée. Utilisation du microphone avec le serveur AI de secours."); showErrorToast("Web Speech API non détectée. Utilisation du microphone avec le serveur AI de secours.");
+      const msg = i18n.t("dictationPanel.webSpeechFallback");
+      setError(msg); showErrorToast(msg);
     }
 
     return () => {
@@ -472,11 +541,11 @@ export default function DictationPanel({
     setError(null); showErrorToast(null);
     
     const sampleSentences = [
-      "Le présent contrat prend effet immédiatement dès sa signature.",
-      "Toutes les clauses précédentes restent applicables.",
-      "L'auteur conserve l'entière propriété intellectuelle de ses travaux.",
-      "Le règlement s'effectuera par virement électronique sous trente jours.",
-      "Fait à Paris, le onze juillet deux mille vingt-six."
+      t("dictationPanel.demoSentence1"),
+      t("dictationPanel.demoSentence2"),
+      t("dictationPanel.demoSentence3"),
+      t("dictationPanel.demoSentence4"),
+      t("dictationPanel.demoSentence5"),
     ];
 
     let currentSample = "";
@@ -564,17 +633,17 @@ export default function DictationPanel({
       <div>
         <h3 className="text-lg font-semibold text-slate-900 flex items-center">
           <Mic className="mr-2 text-blue-600" size={20} />
-          Saisie Vocale Professionnelle
+          {t("dictationPanel.title")}
         </h3>
         <p className="text-xs text-slate-500 mt-1">
-          Dictez directement votre texte ou lisez un document existant pour insérer du contenu synchronisé de haute précision.
+          {t("dictationPanel.subtitle")}
         </p>
       </div>
 
       {/* Language Selector */}
       <div className="flex flex-col space-y-2 bg-slate-50 border border-slate-200 p-3 rounded-sm">
         <label className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
-          Langue de dictée
+          {t("dictationPanel.dictationLangLabel")}
         </label>
         <select
           value={language}
@@ -595,7 +664,7 @@ export default function DictationPanel({
       <div className="flex flex-col space-y-3 bg-slate-50 border border-slate-200 p-3 rounded-sm">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
-            Source d'acquisition
+            {t("dictationPanel.sourceLabel")}
           </span>
           <div className="flex items-center space-x-1">
             <button
@@ -615,7 +684,7 @@ export default function DictationPanel({
                   : "bg-white border-slate-200 text-slate-500 hover:text-slate-800"
               }`}
             >
-              Microphone Réel
+              {t("dictationPanel.realMicBtn")}
             </button>
             <button
               onClick={() => {
@@ -632,7 +701,7 @@ export default function DictationPanel({
                   : "bg-white border-slate-200 text-slate-500 hover:text-slate-800"
               }`}
             >
-              Mode Démo (Textes Fictifs)
+              {t("dictationPanel.demoModeBtn")}
             </button>
           </div>
         </div>
@@ -640,17 +709,17 @@ export default function DictationPanel({
         {useSimulation && (
           <div className="border-t border-slate-200 pt-3 space-y-2">
             <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider">
-              Phrase personnalisée à simuler (Optionnel) :
+              {t("dictationPanel.customPhraseLabel")}
             </label>
             <input
               type="text"
               value={customSimulatedText}
               onChange={(e) => setCustomSimulatedText(e.target.value)}
-              placeholder="Écrivez ici ce que vous souhaitez simuler de dire..."
+              placeholder={t("dictationPanel.customPhrasePlaceholder")}
               className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-sm focus:outline-none focus:border-blue-500 bg-white text-slate-800"
             />
             <p className="text-[9px] text-slate-400 italic">
-              Laissez vide pour utiliser des phrases contractuelles de démonstration.
+              {t("dictationPanel.customPhraseHint")}
             </p>
           </div>
         )}
@@ -666,7 +735,7 @@ export default function DictationPanel({
               : "text-slate-600 hover:text-slate-800"
           }`}
         >
-          Dictée Libre
+          {t("dictationPanel.freeDictationTab")}
         </button>
         <button
           onClick={() => setMode("sentence")}
@@ -676,7 +745,7 @@ export default function DictationPanel({
               : "text-slate-600 hover:text-slate-800"
           }`}
         >
-          Saisie Assistée
+          {t("dictationPanel.assistedInputTab")}
         </button>
       </div>
 
@@ -685,10 +754,13 @@ export default function DictationPanel({
         <div className="border border-blue-200 bg-blue-50/50 p-4 rounded-sm space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-bold text-blue-800 uppercase tracking-wider flex items-center">
-              <Sparkles className="mr-1" size={12} /> Synchronisation de lecture
+              <Sparkles className="mr-1" size={12} /> {t("dictationPanel.syncReadingLabel")}
             </span>
             <span className="text-[10px] font-mono text-blue-700 font-bold uppercase">
-              Phrase {sentences.length > 0 ? activeSentenceIndex + 1 : 0} / {sentences.length}
+              {t("dictationPanel.sentenceCounter", {
+                current: sentences.length > 0 ? activeSentenceIndex + 1 : 0,
+                total: sentences.length,
+              })}
             </span>
           </div>
 
@@ -703,23 +775,23 @@ export default function DictationPanel({
                   className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider bg-white border border-slate-300 text-slate-700 rounded-sm hover:bg-slate-50"
                   disabled={activeSentenceIndex === 0}
                 >
-                  Précédent
+                  {t("dictationPanel.prevBtn")}
                 </button>
                 <button
                   onClick={() => setActiveSentenceIndex((prev) => Math.min(sentences.length - 1, prev + 1))}
                   className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider bg-white border border-slate-300 text-slate-700 rounded-sm hover:bg-slate-50"
                   disabled={activeSentenceIndex === sentences.length - 1}
                 >
-                  Suivant
+                  {t("dictationPanel.nextBtn")}
                 </button>
                 <span className="text-[9px] text-slate-400 font-medium">
-                  Lisez cette phrase à voix haute
+                  {t("dictationPanel.readAloudHint")}
                 </span>
               </div>
             </div>
           ) : (
             <p className="text-[10px] text-slate-400 italic">
-              Saisissez ou chargez d'abord du texte dans l'éditeur pour utiliser l'assistance à la lecture.
+              {t("dictationPanel.noTextHint")}
             </p>
           )}
         </div>
@@ -760,12 +832,14 @@ export default function DictationPanel({
 
         <div className="text-center space-y-1">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-800 block">
-            {isListening ? (useSimulation ? "Génération de texte démo..." : "Écoute active...") : "Microphone désactivé"}
+            {isListening
+              ? (useSimulation ? t("dictationPanel.generatingDemo") : t("dictationPanel.listeningActive"))
+              : t("dictationPanel.micDisabled")}
           </span>
           <span className="text-[9px] text-slate-400 block px-4 uppercase tracking-wider">
             {isListening
-              ? (useSimulation ? "Insertion automatique de phrases types contractuelles de démo." : "Votre voix s'insère directement dans l'éditeur en temps réel.")
-              : (useSimulation ? "Cliquez pour générer du texte de démonstration." : "Cliquez pour commencer à dicter.")}
+              ? (useSimulation ? t("dictationPanel.demoInsertingHint") : t("dictationPanel.liveInsertHint"))
+              : (useSimulation ? t("dictationPanel.clickToGenDemo") : t("dictationPanel.clickToDictate"))}
           </span>
         </div>
       </div>
@@ -785,7 +859,7 @@ export default function DictationPanel({
               }}
               className="self-start px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold uppercase tracking-wider rounded-sm text-[9px] transition-all border-b border-amber-800"
             >
-              Passer au Mode Démo (Simuler avec des phrases contractuelles fictives)
+              {t("dictationPanel.switchToDemoBtn")}
             </button>
           )}
         </div>
@@ -793,14 +867,14 @@ export default function DictationPanel({
 
       {/* Professional Formatting Tips */}
       <div className="bg-slate-50 border border-slate-200 rounded-sm p-3 text-[10px] text-slate-500 space-y-1.5">
-        <span className="font-bold uppercase tracking-wider text-slate-700">Commandes vocales prises en charge :</span>
+        <span className="font-bold uppercase tracking-wider text-slate-700">{t("dictationPanel.voiceCommandsTitle")}</span>
         <ul className="list-disc list-inside space-y-1 pl-1">
           <li><code className="font-mono bg-slate-200 px-1 rounded-sm">"parenthèse"</code> / <code className="font-mono bg-slate-200 px-1 rounded-sm">"paranthèse"</code> → <strong className="text-slate-800">(</strong></li>
           <li><code className="font-mono bg-slate-200 px-1 rounded-sm">"fermer parenthèses"</code> → <strong className="text-slate-800">)</strong></li>
           <li><code className="font-mono bg-slate-200 px-1 rounded-sm">"guiémé"</code> / <code className="font-mono bg-slate-200 px-1 rounded-sm">"guillemet"</code> → <strong className="text-slate-800">«</strong></li>
           <li><code className="font-mono bg-slate-200 px-1 rounded-sm">"fermer guiémé"</code> → <strong className="text-slate-800">»</strong></li>
-          <li><code className="font-mono bg-slate-200 px-1 rounded-sm">"à la ligne"</code> / <code className="font-mono bg-slate-200 px-1 rounded-sm">"nouvelle ligne"</code> → Nouvelle ligne</li>
-          <li><code className="font-mono bg-slate-200 px-1 rounded-sm">"paragraphe"</code> → Saut de ligne + décalement (retrait)</li>
+          <li><code className="font-mono bg-slate-200 px-1 rounded-sm">"à la ligne"</code> / <code className="font-mono bg-slate-200 px-1 rounded-sm">"nouvelle ligne"</code> → {t("dictationPanel.cmdNewLineResult")}</li>
+          <li><code className="font-mono bg-slate-200 px-1 rounded-sm">"paragraphe"</code> → {t("dictationPanel.cmdParagraphResult")}</li>
         </ul>
       </div>
     </div>

@@ -1,0 +1,82 @@
+# Cloud Run Service Specification — Simplify App Staging Gateway (Node.js + Socket.IO + Web UI) [STAGING]
+# Target Region: europe-west1 (Tier 1 pricing)
+# Target Project: Dedicated Staging GCP Project (NEVER vendoo-dfbad production)
+# Purpose:
+#   Allows 2 mobile test devices (1 FR speaker + 1 EN speaker) to join an ephemeral Simplify Live room
+#   over HTTPS/WebSocket while routing all ASR/MT/TTS inference privately to simplify-live-core-staging.
+# Isolation Guarantees:
+#   - SIMPLIFY_STAGING_ISOLATED="true" hard-disables any connection to vendoo-dfbad Firestore / Firebase / Prod DB
+#   - Ephemeral in-memory session & guestToken store only (zero production data read or written)
+#   - Direct VPC Egress (all-traffic + Private Google Access) to reach simplify-live-core-staging (ingress: internal)
+#   - OIDC service-to-service token (simplify-live-app-sa) + X-Simplify-Internal-Secret from Secret Manager
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: simplify-app-staging
+  annotations:
+    run.googleapis.com/ingress: all
+    run.googleapis.com/launch-stage: GA
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "1"
+        run.googleapis.com/cpu-throttling: "true"
+        run.googleapis.com/startup-cpu-boost: "true"
+        run.googleapis.com/execution-environment: gen2
+        run.googleapis.com/network-interfaces: '[{"network":"default","subnetwork":"default"}]'
+        run.googleapis.com/vpc-access-egress: all-traffic
+        run.googleapis.com/sessionAffinity: "true"
+    spec:
+      containerConcurrency: 20
+      timeoutSeconds: 300
+      serviceAccountName: simplify-live-app-sa@STAGING_PROJECT_ID.iam.gserviceaccount.com
+      containers:
+        - image: europe-west1-docker.pkg.dev/STAGING_PROJECT_ID/simplify-live-staging/simplify-app-staging:staging
+          ports:
+            - name: http1
+              containerPort: 3000
+          resources:
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: PORT
+              value: "3000"
+            - name: SIMPLIFY_STAGING_ISOLATED
+              value: "true"
+            - name: VITE_SIMPLIFY_STAGING_ISOLATED
+              value: "true"
+            - name: SIMPLIFY_LIVE_INFERENCE_URL
+              value: "REPLACE_WITH_CORE_STAGING_URL"
+            - name: SIMPLIFY_LIVE_CLOUD_RUN_OIDC
+              value: "true"
+            - name: SIMPLIFY_LIVE_ENABLE_PIPER
+              value: "true"
+            - name: SIMPLIFY_LIVE_REQUIRE_INFERENCE_AUTH
+              value: "true"
+            - name: SIMPLIFY_LIVE_MAX_AUDIO_BYTES
+              value: "5242880"
+            - name: SIMPLIFY_LIVE_MAX_AUDIO_SECONDS
+              value: "30"
+            - name: SIMPLIFY_LIVE_INTERNAL_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: simplify-live-internal-secret-staging
+                  key: latest
+          startupProbe:
+            httpGet:
+              path: /api/live-interpreter/status
+              port: 3000
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /api/live-interpreter/status
+              port: 3000
+            periodSeconds: 30
+            timeoutSeconds: 5

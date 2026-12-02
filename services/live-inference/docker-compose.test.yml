@@ -1,0 +1,70 @@
+services:
+  simplify-live-core-test:
+    build:
+      context: .
+      dockerfile: Dockerfile.cpu
+    container_name: simplify-live-core-test
+    ports:
+      - "127.0.0.1:18100:8100"
+    environment:
+      PORT: "8100"
+      SIMPLIFY_LIVE_PROFILE: cpu
+      SIMPLIFY_LIVE_TTS_URL: http://simplify-live-tts-isolated-test:8101
+      SIMPLIFY_LIVE_MODEL_CACHE: /models
+      SIMPLIFY_LIVE_MAX_LOADED_MODELS: "2"
+      SIMPLIFY_LIVE_MT_ENGINE: ${SIMPLIFY_LIVE_MT_ENGINE:-m2m100-418m-ct2}
+      SIMPLIFY_LIVE_INTERNAL_SECRET: ${SIMPLIFY_LIVE_INTERNAL_SECRET:-simplify_live_isolated_test_secret_change_me_32chars}
+      SIMPLIFY_LIVE_REQUIRE_INTERNAL_SECRET: "true"
+      SIMPLIFY_LIVE_REQUIRE_VERIFY_SHA256: "true"
+      SIMPLIFY_LIVE_MAX_AUDIO_BYTES: "5242880"
+      SIMPLIFY_LIVE_MAX_AUDIO_SECONDS: "30"
+      SIMPLIFY_LIVE_RATE_LIMIT_PER_MIN: "300"
+      OMP_NUM_THREADS: "4"
+    volumes:
+      - simplify_live_test_models:/models
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: "6000M"
+    depends_on:
+      simplify-live-tts-isolated-test:
+        condition: service_healthy
+    networks:
+      - simplify_live_test_net
+
+  simplify-live-tts-isolated-test:
+    build:
+      context: .
+      dockerfile: Dockerfile.tts-isolated
+      args:
+        ENABLE_PIPER_TTS: "true"
+    container_name: simplify-live-tts-isolated-test
+    expose:
+      - "8101"
+    environment:
+      PORT: "8101"
+      SIMPLIFY_LIVE_TTS_CACHE: /tts-models
+      SIMPLIFY_LIVE_MAX_TTS_MODELS: "2"
+      SIMPLIFY_LIVE_ENABLE_PIPER: "true"
+      SIMPLIFY_LIVE_INTERNAL_SECRET: ${SIMPLIFY_LIVE_INTERNAL_SECRET:-simplify_live_isolated_test_secret_change_me_32chars}
+      SIMPLIFY_LIVE_REQUIRE_INTERNAL_SECRET: "true"
+      SIMPLIFY_LIVE_REQUIRE_VERIFY_SHA256: "true"
+      SIMPLIFY_LIVE_RATE_LIMIT_PER_MIN: "300"
+    volumes:
+      - simplify_live_test_tts:/tts-models
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: "2000M"
+    networks:
+      - simplify_live_test_net
+
+volumes:
+  simplify_live_test_models:
+  simplify_live_test_tts:
+
+networks:
+  simplify_live_test_net:
+    driver: bridge

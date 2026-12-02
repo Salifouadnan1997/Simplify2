@@ -3,6 +3,8 @@ import { FileText, Loader2, Sparkles, BookOpen, PlusCircle, Upload, FilePlus } f
 import { useTranslation } from "react-i18next";
 import Markdown from "react-markdown";
 import { marked } from "marked";
+import { compressAnyImportedAssetInBackground } from "../utils/documentCompressionEngine";
+import { sanitizeRichHtml } from "../lib/sanitizeHtml";
 
 interface SummaryPanelProps {
   documentContent: string;
@@ -17,7 +19,7 @@ const SummaryPanel: React.FC<SummaryPanelProps> = ({ documentContent, onInsertCo
   const [selectedFile, setSelectedFile] = useState<{ name: string; data: string; type: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -32,16 +34,18 @@ const SummaryPanel: React.FC<SummaryPanelProps> = ({ documentContent, onInsertCo
       return;
     }
 
+    const compressed = await compressAnyImportedAssetInBackground(file, "summary_panel").catch(() => null);
+    const workingFile = compressed?.optimizedFile || file;
     const reader = new FileReader();
     reader.onload = (event) => {
       setSelectedFile({
-        name: file.name,
+        name: workingFile.name,
         data: event.target?.result as string,
-        type: file.type
+        type: workingFile.type
       });
       setError(null);
     };
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(workingFile);
   };
 
   const handleSummarize = async () => {
@@ -68,13 +72,13 @@ const SummaryPanel: React.FC<SummaryPanelProps> = ({ documentContent, onInsertCo
             // Join all pages and strip HTML tags
             const combinedHtml = pages.join("\n");
             const tempDiv = document.createElement("div");
-            tempDiv.innerHTML = combinedHtml;
+            tempDiv.innerHTML = sanitizeRichHtml(combinedHtml);
             rawText = tempDiv.textContent || tempDiv.innerText || "";
           }
         } catch (e) {
           // If not JSON, it might just be HTML
           const tempDiv = document.createElement("div");
-          tempDiv.innerHTML = documentContent;
+          tempDiv.innerHTML = sanitizeRichHtml(documentContent);
           rawText = tempDiv.textContent || tempDiv.innerText || "";
         }
 
@@ -141,7 +145,7 @@ const SummaryPanel: React.FC<SummaryPanelProps> = ({ documentContent, onInsertCo
                   className="w-full flex justify-center items-center space-x-2 bg-white border-2 border-dashed border-slate-300 hover:border-indigo-400 text-slate-600 p-3 rounded-md font-medium transition-colors"
                 >
                   <Upload size={18} />
-                  <span>{t("Importer un fichier (PDF, Image, Texte)", "Importer un fichier (PDF, Image, Texte)")}</span>
+                  <span>{t("common.importFileHint")}</span>
                 </button>
               ) : (
                 <div className="w-full flex justify-between items-center bg-indigo-50 border border-indigo-200 text-indigo-700 p-3 rounded-md">
@@ -152,7 +156,7 @@ const SummaryPanel: React.FC<SummaryPanelProps> = ({ documentContent, onInsertCo
                   <button 
                     onClick={() => setSelectedFile(null)}
                     className="p-1 hover:bg-indigo-100 rounded-full shrink-0"
-                    title={t("Retirer le fichier", "Retirer le fichier")}
+                    title={t("common.removeFile")}
                   >
                     ×
                   </button>
@@ -172,7 +176,7 @@ const SummaryPanel: React.FC<SummaryPanelProps> = ({ documentContent, onInsertCo
                 className="mt-4 w-full justify-center px-6 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl shadow-md hover:shadow-lg transition-all font-medium flex items-center space-x-2"
               >
                 <Sparkles className="h-5 w-5" />
-                <span>{t("Générer le résumé", "Générer le résumé")}</span>
+                <span>{t("common.generateSummary")}</span>
               </button>
             </div>
           </div>
@@ -217,7 +221,7 @@ const SummaryPanel: React.FC<SummaryPanelProps> = ({ documentContent, onInsertCo
                   className="text-xs flex items-center space-x-1 text-white bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-md transition-colors"
                 >
                   <PlusCircle className="h-3 w-3" />
-                  <span>{t("Ajouter au doc", "Ajouter au doc")}</span>
+                  <span>{t("common.addToDoc")}</span>
                 </button>
                 <button 
                   onClick={handleSummarize}

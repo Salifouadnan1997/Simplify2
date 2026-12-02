@@ -2,13 +2,18 @@ import React, { useState, useEffect } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { authService, UserProfile as UserProfileType } from "../lib/authService";
-import { User, Building, Shield, LogOut, Check, Save, Loader2, Info, ListFilter, FileText, Star, MessageSquare, Globe } from "lucide-react";
+import { User, Building, Shield, LogOut, Check, Save, Loader2, Info, ListFilter, FileText, Star, MessageSquare, Globe, LayoutDashboard, Settings } from "lucide-react";
 import { LanguageSelector } from "./LanguageSelector";
+import { UserDashboard } from "./UserDashboard";
+import { TranslationHistoryPanel } from "./TranslationHistoryPanel";
+import { formatDate, formatNumber } from "../i18n";
 
 interface UserProfileProps {
   user: UserProfileType;
   onUpdateSuccess: (updatedUser: UserProfileType) => void;
   onLogout: () => void;
+  onOpenPricing?: () => void;
+  onOpenTranslationHistoryItem?: (historyId: string, targetLang?: string) => void;
 }
 
 interface Review {
@@ -23,8 +28,9 @@ interface Review {
   isBlocked?: boolean;
 }
 
-export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProps) {
-  const { t } = useTranslation();
+export function UserProfile({ user, onUpdateSuccess, onLogout, onOpenPricing, onOpenTranslationHistoryItem }: UserProfileProps) {
+  const { t, i18n } = useTranslation();
+  const [activeMainTab, setActiveMainTab] = useState<'dashboard' | 'history' | 'account' | 'testimonials' | 'admin'>('dashboard');
   const [email, setEmail] = useState(user.email);
   const [organization, setOrganization] = useState(user.organization || "");
   const [loading, setLoading] = useState(false);
@@ -110,7 +116,7 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
       const newReview: Review = {
         id: Date.now().toString(),
         name: user.email.split('@')[0], // Nom basé sur l'email
-        role: user.organization ? `Membre, ${user.organization}` : "Utilisateur Simplify",
+        role: user.organization ? t("profile.memberOf", { org: user.organization }) : t("profile.simplifyUser"),
         avatar: "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=120&h=120", // Default avatar
         text: comment,
         rating: rating,
@@ -168,22 +174,23 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
       onUpdateSuccess(updated);
       setTimeout(() => setSuccess(false), 3000);
     } catch (err: any) {
-      setError(err.message || "Impossible de mettre à jour le profil.");
+      setError(err.message || t("profile.updateFailed"));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div id="user_profile_panel" className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 max-w-2xl mx-auto">
-      <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-100">
+    <div className="space-y-4 max-w-4xl mx-auto flex flex-col justify-between min-h-[calc(100vh-140px)]">
+      <div id="user_profile_panel" className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 flex-1">
+        <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-100">
         <div className="flex items-center gap-3">
           <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl">
             <User size={22} />
           </div>
           <div>
-            <h3 className="font-sans font-bold text-lg text-slate-900">Mon Profil Utilisateur</h3>
-            <p className="text-xs text-slate-500">Gérez vos informations de compte et vos paramètres d'organisation</p>
+            <h3 className="font-sans font-bold text-lg text-slate-900">{t("profile.personalSpaceTitle")}</h3>
+            <p className="text-xs text-slate-500">{user.email} &bull; {user.organization || t("profile.simplifyAccount")}</p>
           </div>
         </div>
         
@@ -191,13 +198,69 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
           id="logout_btn"
           type="button"
           onClick={onLogout}
-          className="flex items-center gap-1.5 px-3 py-1.5 border border-red-200 text-red-600 rounded-xl hover:bg-red-50 text-xs font-semibold transition-colors"
+          className="flex items-center gap-1.5 px-3 h-9 border border-black bg-white hover:bg-black text-black hover:text-white rounded-xs text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shadow-[0_1px_3px_rgba(0,0,0,0.12)]"
         >
           <LogOut size={14} />
-          Déconnexion
+          {t("profile.logout")}
         </button>
       </div>
 
+      {/* Navigation Tabs */}
+      <div className="flex items-center gap-2 mb-6 p-1.5 bg-[#f0f6ff] border border-blue-200/80 rounded-xl overflow-x-auto button-section">
+        <button
+          type="button"
+          onClick={() => setActiveMainTab('dashboard')}
+          className={`flex items-center gap-2 px-3.5 h-9 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap border border-black/20 shadow-[0_1px_3px_rgba(0,0,0,0.08)] ${
+            activeMainTab === 'dashboard'
+              ? 'bg-black text-white'
+              : 'bg-white text-black hover:bg-black hover:text-white'
+          }`}
+        >
+          <LayoutDashboard size={14} />
+          {t("profile.tabDashboard")}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveMainTab('history')}
+          className={`flex items-center gap-2 px-3.5 h-9 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap border border-black/20 shadow-[0_1px_3px_rgba(0,0,0,0.08)] ${
+            activeMainTab === 'history'
+              ? 'bg-black text-white'
+              : 'bg-white text-black hover:bg-black hover:text-white'
+          }`}
+        >
+          <span>📚</span>
+          <span>{t("profile.tabHistory")}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveMainTab('account')}
+          className={`flex items-center gap-2 px-3.5 h-9 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap border border-black/20 shadow-[0_1px_3px_rgba(0,0,0,0.08)] ${
+            activeMainTab === 'account'
+              ? 'bg-black text-white'
+              : 'bg-white text-black hover:bg-black hover:text-white'
+          }`}
+        >
+          <Settings size={14} />
+          {t("profile.tabAccount")}
+        </button>
+      </div>
+
+      {activeMainTab === 'dashboard' && (
+        <UserDashboard onOpenPricing={onOpenPricing} />
+      )}
+
+      {activeMainTab === 'history' && (
+        <TranslationHistoryPanel
+          currentUser={user}
+          onSelectHistoryItem={(historyId, targetLang) => {
+            onOpenTranslationHistoryItem?.(historyId, targetLang);
+          }}
+        />
+      )}
+
+      {activeMainTab === 'account' && (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         
         {/* Left column: Role Status and security Policies */}
@@ -214,43 +277,43 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
                   ? "bg-amber-100 text-amber-800" 
                   : "bg-blue-100 text-blue-800"
               }`}>
-                {user.role === "admin" ? "Administrateur" : "Utilisateur Standard"}
+                {user.role === "admin" ? t("profile.roleAdmin") : t("profile.roleStandard")}
               </span>
             </div>
             
             <span className="text-[10px] text-slate-400 mt-2 block">
-              ID: {String(user.id || "").substring(0, 15)}...
+              {t("profile.idPrefix", { id: `${String(user.id || "").substring(0, 15)}...` })}
             </span>
           </div>
 
           <div className="p-4 bg-blue-50/50 border border-blue-100/50 rounded-xl">
             <h4 className="text-xs font-bold text-blue-800 uppercase tracking-wide mb-2 flex items-center gap-1">
-              <Shield size={12} /> Habilitations
+              <Shield size={12} /> {t("profile.permissionsTitle")}
             </h4>
             <ul className="space-y-1.5 text-[10px] text-slate-600 leading-relaxed">
               <li className="flex items-start gap-1">
                 <Check size={12} className="text-emerald-500 mt-0.5 flex-shrink-0" />
-                <span>Création & édition de documents</span>
+                <span>{t("profile.permCreateEdit")}</span>
               </li>
               <li className="flex items-start gap-1">
                 <Check size={12} className="text-emerald-500 mt-0.5 flex-shrink-0" />
-                <span>Signatures et cachets professionnels</span>
+                <span>{t("profile.permSignatures")}</span>
               </li>
               {user.role === "admin" ? (
                 <>
                   <li className="flex items-start gap-1">
                     <Check size={12} className="text-emerald-500 mt-0.5 flex-shrink-0" />
-                    <span className="font-semibold text-amber-800">Accès d'audit global (Admin)</span>
+                    <span className="font-semibold text-amber-800">{t("profile.permAdminAudit")}</span>
                   </li>
                   <li className="flex items-start gap-1">
                     <Check size={12} className="text-emerald-500 mt-0.5 flex-shrink-0" />
-                    <span className="font-semibold text-amber-800">Supervision des buckets de documents</span>
+                    <span className="font-semibold text-amber-800">{t("profile.permBucketSupervision")}</span>
                   </li>
                 </>
               ) : (
                 <li className="flex items-start gap-1 text-slate-400">
                   <span className="w-1.5 h-1.5 bg-slate-300 rounded-full mt-1.5 flex-shrink-0" />
-                  <span>Données isolées par politique RLS</span>
+                  <span>{t("profile.permRlsIsolation")}</span>
                 </li>
               )}
             </ul>
@@ -284,13 +347,13 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
             {success && (
               <div className="p-3 bg-emerald-50 border border-emerald-100 rounded-xl text-xs text-emerald-700 flex items-center gap-1.5">
                 <Check size={14} />
-                Profil mis à jour avec succès !
+                {t("profile.updateSuccess")}
               </div>
             )}
 
             <div>
               <label htmlFor="profile_email" className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">
-                Adresse Email
+                {t("profile.emailLabel")}
               </label>
               <div className="relative rounded-md shadow-sm">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
@@ -309,7 +372,7 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
 
             <div>
               <label htmlFor="profile_org" className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">
-                Organisation / Entreprise
+                {t("profile.organizationLabel")}
               </label>
               <div className="relative rounded-md shadow-sm">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
@@ -318,7 +381,7 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
                 <input
                   id="profile_org"
                   type="text"
-                  placeholder="ex. Simplify HQ"
+                  placeholder={t("profile.organizationPlaceholder")}
                   value={organization}
                   onChange={(e) => setOrganization(e.target.value)}
                   className="block w-full pl-9 pr-3 py-1.5 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-xs text-slate-900 bg-slate-50 focus:bg-white"
@@ -326,19 +389,19 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
               </div>
             </div>
 
-            <div className="pt-2">
+            <div className="pt-2 p-2 bg-[#f0f6ff] border border-blue-200/80 rounded-xs button-section">
               <button
                 id="save_profile_btn"
                 type="submit"
                 disabled={loading}
-                className="flex items-center justify-center gap-2 w-full sm:w-auto px-4 py-2 border border-transparent rounded-xl shadow-md text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 transition-colors"
+                className="flex items-center justify-center gap-2 w-full sm:w-auto px-4 h-9 border border-black rounded-xs shadow-[0_1px_3px_rgba(0,0,0,0.12)] text-xs font-bold text-black bg-white hover:bg-black hover:text-white focus:outline-none disabled:opacity-50 transition-colors cursor-pointer"
               >
                 {loading ? (
-                  <Loader2 size={14} className="animate-spin" />
+                  <Loader2 size={14} className="animate-spin text-black" />
                 ) : (
                   <Save size={14} />
                 )}
-                Enregistrer les modifications
+                {t("profile.saveChanges")}
               </button>
             </div>
           </form>
@@ -349,12 +412,12 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
               <div className="p-1 bg-amber-50 text-amber-500 rounded-lg">
                 <Star size={16} className="fill-amber-400 text-amber-400" />
               </div>
-              <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Votre avis sur Simplify</h4>
+              <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">{t("profile.reviewSectionTitle")}</h4>
             </div>
 
             <div className="bg-slate-50/70 p-5 border border-slate-100 rounded-2xl space-y-4">
               <p className="text-xs text-slate-500 leading-relaxed">
-                Votre avis nous tient à cœur ! Donnez une note d'étoiles et rédigez un court témoignage pour partager votre expérience d'utilisation de Simplify. Les avis sont synchronisés et s'affichent sur notre page d'accueil !
+                {t("profile.reviewIntro")}
               </p>
 
               {reviewSuccess && (
@@ -364,14 +427,14 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
                   className="p-3 bg-emerald-50 border border-emerald-100 rounded-xl text-xs text-emerald-700 flex items-center gap-2"
                 >
                   <Check size={14} className="text-emerald-500 flex-shrink-0" />
-                  <span>Merci infiniment ! Votre avis a été enregistré et publié avec succès.</span>
+                  <span>{t("profile.reviewThankYou")}</span>
                 </motion.div>
               )}
 
               <div className="space-y-3">
                 <div>
                   <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
-                    Note globale (étoiles)
+                    {t("profile.reviewRatingLabel")}
                   </label>
                   <div className="flex items-center gap-1.5">
                     {[1, 2, 3, 4, 5].map((starValue) => (
@@ -394,35 +457,35 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
                       </button>
                     ))}
                     <span className="text-xs font-bold text-slate-600 ml-2">
-                      {rating} sur 5
+                      {t("profile.reviewRatingOfFive", { rating: formatNumber(rating, i18n.language), max: formatNumber(5, i18n.language) })}
                     </span>
                   </div>
                 </div>
 
                 <div>
                   <label htmlFor="review_comment" className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                    Votre témoignage / retour d'expérience
+                    {t("profile.reviewCommentLabel")}
                   </label>
                   <textarea
                     id="review_comment"
                     rows={3}
                     required
-                    placeholder="Qu'est-ce qui vous plaît le plus dans Simplify ? (ex. la signature mobile, la dictée vocale, la rapidité, l'éditeur, etc.)"
+                    placeholder={t("profile.reviewCommentPlaceholder")}
                     value={comment}
                     onChange={(e) => setComment(e.target.value)}
                     className="block w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-xs text-slate-900 bg-white placeholder-slate-400"
                   />
                 </div>
 
-                <div className="pt-1">
+                <div className="pt-1 p-2 bg-[#f0f6ff] border border-blue-200/80 rounded-xs button-section">
                   <button
                     type="button"
                     onClick={handleReviewSubmit}
                     disabled={!comment.trim()}
-                    className="flex items-center justify-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold shadow-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    className="flex items-center justify-center gap-2 px-4 h-9 bg-white text-black border border-black hover:bg-black hover:text-white rounded-xs text-xs font-bold shadow-[0_1px_3px_rgba(0,0,0,0.12)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                   >
                     <MessageSquare size={13} />
-                    Soumettre mon avis
+                    {t("profile.reviewSubmit")}
                   </button>
                 </div>
               </div>
@@ -431,7 +494,7 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
               {userReviews.length > 0 && (
                 <div className="mt-4 pt-4 border-t border-slate-200/60">
                   <h5 className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2">
-                    Vos avis et témoignages publiés
+                    {t("profile.reviewPublishedTitle")}
                   </h5>
                   <div className="space-y-2">
                     {userReviews.map((rev) => (
@@ -447,19 +510,19 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
                             ))}
                           </div>
                           <span className="text-[9px] text-slate-400 font-medium">
-                            {new Date(rev.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}
+                            {formatDate(rev.date, i18n.language, { day: 'numeric', month: 'long', year: 'numeric' })}
                           </span>
                         </div>
                         <p className="text-xs text-slate-700 leading-relaxed italic">"{rev.text}"</p>
                         
                         <div className="mt-2 flex items-center justify-between text-[9px] text-slate-400">
-                          <span>Signé : {rev.name} ({rev.role})</span>
+                          <span>{t("profile.reviewSignedBy", { name: rev.name, role: rev.role })}</span>
                           <button
                             type="button"
                             onClick={() => handleDeleteReview(rev.id)}
                             className="text-red-500 hover:text-red-700 transition-colors font-semibold cursor-pointer"
                           >
-                            Supprimer
+                            {t("common.delete")}
                           </button>
                         </div>
                       </div>
@@ -481,13 +544,13 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
                 <div className="p-1 bg-amber-50 text-amber-600 rounded">
                   <Shield size={14} />
                 </div>
-                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Console d'Audit Admin</h4>
+                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">{t("profile.adminAuditTitle")}</h4>
               </div>
 
               <div className="bg-slate-50 p-4 border border-slate-100 rounded-xl space-y-3">
                 <div className="flex items-center justify-between text-[11px] text-slate-500 pb-2 border-b border-slate-200">
-                  <span>Audit des activités de l'organisation :</span>
-                  <span className="font-semibold text-amber-700">Accès Autorisé (Overriding RLS)</span>
+                  <span>{t("profile.adminAuditOrgLabel")}</span>
+                  <span className="font-semibold text-amber-700">{t("profile.adminAuditAccess")}</span>
                 </div>
 
                 <div className="space-y-2 max-h-36 overflow-y-auto">
@@ -495,47 +558,47 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
                     <div className="flex items-center gap-2">
                       <FileText size={12} className="text-slate-400" />
                       <div>
-                        <span className="font-semibold text-slate-800">Génération Contrat_Achat.pdf</span>
-                        <span className="block text-[9px] text-slate-400">Par salifouadnan1997@gmail.com</span>
+                        <span className="font-semibold text-slate-800">{t("profile.adminAuditSample1Title")}</span>
+                        <span className="block text-[9px] text-slate-400">{t("profile.adminAuditSampleBy", { email: "salifouadnan1997@gmail.com" })}</span>
                       </div>
                     </div>
-                    <span className="text-emerald-600 font-medium">Succès (OCR)</span>
+                    <span className="text-emerald-600 font-medium">{t("profile.adminAuditStatusOcr")}</span>
                   </div>
 
                   <div className="flex items-start justify-between text-[10px] bg-white p-2 border border-slate-100 rounded-lg">
                     <div className="flex items-center gap-2">
                       <FileText size={12} className="text-slate-400" />
                       <div>
-                        <span className="font-semibold text-slate-800">Modèle Lettre_Simulation.docx</span>
-                        <span className="block text-[9px] text-slate-400">Par test@simplify.app</span>
+                        <span className="font-semibold text-slate-800">{t("profile.adminAuditSample2Title")}</span>
+                        <span className="block text-[9px] text-slate-400">{t("profile.adminAuditSampleBy", { email: "test@simplify.app" })}</span>
                       </div>
                     </div>
-                    <span className="text-emerald-600 font-medium">Succès (Sandbox)</span>
+                    <span className="text-emerald-600 font-medium">{t("profile.adminAuditStatusSandbox")}</span>
                   </div>
 
                   <div className="flex items-start justify-between text-[10px] bg-white p-2 border border-slate-100 rounded-lg">
                     <div className="flex items-center gap-2">
                       <FileText size={12} className="text-slate-400" />
                       <div>
-                        <span className="font-semibold text-slate-800">Signature Cachet_Direction.png</span>
-                        <span className="block text-[9px] text-slate-400">Mise à jour bucket 'signatures'</span>
+                        <span className="font-semibold text-slate-800">{t("profile.adminAuditSample3Title")}</span>
+                        <span className="block text-[9px] text-slate-400">{t("profile.adminAuditSample3Sub")}</span>
                       </div>
                     </div>
-                    <span className="text-blue-600 font-medium">Importé</span>
+                    <span className="text-blue-600 font-medium">{t("profile.adminAuditStatusImported")}</span>
                   </div>
                 </div>
 
                 {/* Modération des Témoignages & Avis */}
                 <div className="mt-4 border-t border-slate-200/60 pt-3 space-y-3">
                   <div className="flex items-center justify-between text-[11px] text-slate-500 pb-1">
-                    <span className="font-bold text-slate-800 uppercase tracking-wider text-[10px]">Modération des Témoignages Client</span>
-                    <span className="font-semibold text-amber-700">Contrôle de Réputation</span>
+                    <span className="font-bold text-slate-800 uppercase tracking-wider text-[10px]">{t("profile.adminModerationTitle")}</span>
+                    <span className="font-semibold text-amber-700">{t("profile.adminModerationBadge")}</span>
                   </div>
 
                   <div className="flex items-center justify-between bg-amber-50/50 p-2.5 rounded-lg border border-amber-100/60 text-[11px] text-amber-800">
                     <div className="flex items-center gap-2">
                       <Star size={14} className="fill-amber-400 text-amber-400" />
-                      <span>Bloquer automatiquement les avis de moins de 4 étoiles :</span>
+                      <span>{t("profile.adminAutoBlockLabel")}</span>
                     </div>
                     <button
                       type="button"
@@ -560,13 +623,13 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
                           : "bg-slate-200 text-slate-700 hover:bg-slate-300"
                       }`}
                     >
-                      {localStorage.getItem("simplify_auto_block_low_ratings") === "true" ? "Activé" : "Désactivé"}
+                      {localStorage.getItem("simplify_auto_block_low_ratings") === "true" ? t("profile.enabled") : t("profile.disabled")}
                     </button>
                   </div>
 
                   {allGlobalReviews.length === 0 ? (
                     <p className="text-center text-[10px] text-slate-400 py-3 italic">
-                      Aucun avis utilisateur n'a encore été publié.
+                      {t("profile.adminNoReviews")}
                     </p>
                   ) : (
                     <div className="space-y-2 max-h-56 overflow-y-auto">
@@ -601,13 +664,13 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
 
                           <div className="mt-2 flex items-center justify-between text-[9px] border-t border-slate-100/60 pt-1.5">
                             <span className="text-slate-400">
-                              {new Date(rev.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                              {formatDate(rev.date, i18n.language, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                             </span>
                             
                             <div className="flex items-center gap-2">
                               {rev.isBlocked ? (
                                 <span className="text-red-500 font-bold uppercase tracking-wider text-[8px] bg-red-50 px-1.5 py-0.5 rounded border border-red-100">
-                                  Masqué
+                                  {t("profile.reviewHiddenBadge")}
                                 </span>
                               ) : null}
                               
@@ -620,7 +683,7 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
                                     : "text-red-600 hover:text-red-800 bg-red-50 hover:bg-red-100/60 border border-red-100"
                                 }`}
                               >
-                                {rev.isBlocked ? "Débloquer" : "Bloquer l'avis"}
+                                {rev.isBlocked ? t("profile.unblockReview") : t("profile.blockReview")}
                               </button>
                             </div>
                           </div>
@@ -632,13 +695,14 @@ export function UserProfile({ user, onUpdateSuccess, onLogout }: UserProfileProp
 
                 <div className="flex items-center gap-1.5 text-[10px] text-amber-700 bg-amber-50 p-2.5 rounded-lg border border-amber-100">
                   <Info size={12} className="flex-shrink-0" />
-                  <span>En tant qu'administrateur, vos requêtes outrepassent l'isolement standard pour auditer les indicateurs de signature et d'usage de l'organisation.</span>
+                  <span>{t("profile.adminRlsNotice")}</span>
                 </div>
               </div>
             </motion.div>
           )}
         </div>
-
+      </div>
+      )}
       </div>
     </div>
   );

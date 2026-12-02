@@ -3,12 +3,128 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Simplify App</title>
+    <title>Simplify</title>
+    <meta name="description" content="Outil professionnel de saisie intelligente automatique : saisie vocale synchronisée, OCR intelligent, personnalisation automatique de documents et signature numérique avec suppression d'arrière-plan." />
+    <meta property="og:title" content="Simplify" />
+    <meta property="og:description" content="Outil professionnel de saisie intelligente automatique : saisie vocale synchronisée, OCR intelligent, personnalisation automatique de documents et signature numérique avec suppression d'arrière-plan." />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Simplify" />
+    <meta name="application-name" content="Simplify" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <script>
+      (function() {
+        window.__deferredPWAInstallPrompt = null;
+        window.addEventListener('beforeinstallprompt', function(e) {
+          e.preventDefault();
+          window.__deferredPWAInstallPrompt = e;
+          window.dispatchEvent(new CustomEvent('pwa-prompt-available', { detail: e }));
+        });
+        window.addEventListener('appinstalled', function() {
+          window.__deferredPWAInstallPrompt = null;
+          window.dispatchEvent(new CustomEvent('pwa-app-installed'));
+        });
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@400;600;800&family=Space+Grotesk:wght@400;700&family=JetBrains+Mono:wght@400;700&family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Lora:ital,wght@0,400;0,700&family=Caveat:wght@400;700&family=Dancing+Script:wght@400;700&family=Pacifico&family=Great+Vibes&family=Sacramento&family=Satisfy&family=Alex+Brush&family=Allura&family=Marck+Script&family=Reenie+Beanie&family=Kaushan+Script&family=Yellowtail&family=Parisienne&family=Cinzel:wght@400;700;800&family=Poppins:wght@400;600;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@400;600;800&family=Space+Grotesk:wght@400;700&family=JetBrains+Mono:wght@400;700&family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Lora:ital,wght@0,400;0,700&family=Caveat:wght@400;700&family=Dancing+Script:wght@400;700&family=Pacifico&family=Great+Vibes&family=Sacramento&family=Satisfy&family=Alex+Brush&family=Allura&family=Marck+Script&family=Reenie+Beanie&family=Kaushan+Script&family=Yellowtail&family=Parisienne&family=Cinzel:wght@400;700;800&family=Poppins:wght@400;600;800&family=Roboto:ital,wght@0,400;0,500;0,700;1,400&family=Lato:ital,wght@0,400;0,700;1,400&family=Open+Sans:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+    <script>
+      (function() {
+        if (typeof Map !== 'undefined') {
+          if (!Map.prototype.getOrInsertComputed) {
+            Map.prototype.getOrInsertComputed = function(k, f) {
+              if (this.has(k)) return this.get(k);
+              var v = f(k);
+              this.set(k, v);
+              return v;
+            };
+          }
+          if (!Map.prototype.getOrInsert) {
+            Map.prototype.getOrInsert = function(k, d) {
+              if (this.has(k)) return this.get(k);
+              this.set(k, d);
+              return d;
+            };
+          }
+        }
+        if (typeof WeakMap !== 'undefined' && !WeakMap.prototype.getOrInsertComputed) {
+          WeakMap.prototype.getOrInsertComputed = function(k, f) {
+            if (this.has(k)) return this.get(k);
+            var v = f(k);
+            this.set(k, v);
+            return v;
+          };
+        }
+        if (typeof Promise !== 'undefined' && !Promise.withResolvers) {
+          Promise.withResolvers = function() {
+            var a, b, p = new Promise(function(res, rej) { a = res; b = rej; });
+            return { promise: p, resolve: a, reject: b };
+          };
+        }
+        if (typeof Array !== 'undefined' && !Array.prototype.at) {
+          Array.prototype.at = function(n) {
+            n = Math.trunc(n) || 0;
+            if (n < 0) n += this.length;
+            if (n < 0 || n >= this.length) return undefined;
+            return this[n];
+          };
+        }
+        if (typeof String !== 'undefined' && !String.prototype.at) {
+          String.prototype.at = function(n) {
+            n = Math.trunc(n) || 0;
+            if (n < 0) n += this.length;
+            if (n < 0 || n >= this.length) return undefined;
+            return this.charAt(n);
+          };
+        }
+        if (typeof crypto !== 'undefined' && !crypto.randomUUID) {
+          crypto.randomUUID = function() {
+            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+              var r = Math.random() * 16 | 0;
+              var v = c === 'x' ? r : (r & 0x3 | 0x8);
+              return v.toString(16);
+            });
+          };
+        }
+        if (typeof window !== 'undefined' && typeof window.globalThis === 'undefined') {
+          window.globalThis = window;
+        }
+        if (typeof Object !== 'undefined' && !Object.hasOwn) {
+          Object.hasOwn = function(obj, prop) {
+            return Object.prototype.hasOwnProperty.call(obj, prop);
+          };
+        }
+        if (typeof String !== 'undefined' && !String.prototype.replaceAll) {
+          String.prototype.replaceAll = function(str, newStr) {
+            if (Object.prototype.toString.call(str).toLowerCase() === '[object regexp]') {
+              return this.replace(str, newStr);
+            }
+            return this.split(str).join(newStr);
+          };
+        }
+        if (typeof window !== 'undefined' && !window.structuredClone) {
+          window.structuredClone = function(val) {
+            try { return JSON.parse(JSON.stringify(val)); } catch (e) { return val; }
+          };
+        }
+        window.addEventListener('unhandledrejection', function(e) {
+          var reasonStr = e && e.reason ? String(e.reason.message || e.reason) : '';
+          if (reasonStr.indexOf('network-request-failed') !== -1 || reasonStr.indexOf('Failed to fetch') !== -1 || reasonStr.indexOf('QuotaExceeded') !== -1) {
+            e.preventDefault();
+          }
+        });
+      })();
+    </script>
   </head>
   <body>
+    
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

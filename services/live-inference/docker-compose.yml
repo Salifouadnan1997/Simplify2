@@ -1,0 +1,112 @@
+services:
+  simplify-live-core:
+    build:
+      context: .
+      dockerfile: Dockerfile.cpu
+    container_name: simplify-live-core
+    restart: unless-stopped
+    # Loopback-only binding on host so Node.js on host can reach 8100 without public exposure.
+    # For full-container Node.js setups, remove `ports` and attach Node to `simplify_live_internal`.
+    ports:
+      - "127.0.0.1:8100:8100"
+    environment:
+      PORT: "8100"
+      SIMPLIFY_LIVE_PROFILE: ${SIMPLIFY_LIVE_PROFILE:-cpu}
+      SIMPLIFY_LIVE_TTS_URL: http://simplify-live-tts-isolated:8101
+      SIMPLIFY_LIVE_MODEL_CACHE: /models
+      SIMPLIFY_LIVE_MAX_LOADED_MODELS: ${SIMPLIFY_LIVE_MAX_LOADED_MODELS:-2}
+      SIMPLIFY_LIVE_MT_ENGINE: ${SIMPLIFY_LIVE_MT_ENGINE:-m2m100-418m-ct2}
+      SIMPLIFY_LIVE_INTERNAL_SECRET: ${SIMPLIFY_LIVE_INTERNAL_SECRET:?SIMPLIFY_LIVE_INTERNAL_SECRET is required}
+      SIMPLIFY_LIVE_REQUIRE_INTERNAL_SECRET: "true"
+      SIMPLIFY_LIVE_REQUIRE_VERIFY_SHA256: "true"
+      SIMPLIFY_LIVE_MAX_AUDIO_BYTES: ${SIMPLIFY_LIVE_MAX_AUDIO_BYTES:-5242880}
+      SIMPLIFY_LIVE_MAX_AUDIO_SECONDS: ${SIMPLIFY_LIVE_MAX_AUDIO_SECONDS:-30}
+      SIMPLIFY_LIVE_RATE_LIMIT_PER_MIN: ${SIMPLIFY_LIVE_RATE_LIMIT_PER_MIN:-180}
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-4}
+      HF_HOME: /models/.hf_cache
+    volumes:
+      - simplify_live_models:/models
+    deploy:
+      resources:
+        limits:
+          cpus: "${CORE_CPU_LIMIT:-4.0}"
+          memory: "${CORE_MEMORY_LIMIT:-6000M}"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8100/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      simplify-live-tts-isolated:
+        condition: service_healthy
+    networks:
+      - simplify_live_internal
+
+  simplify-live-tts-isolated:
+    build:
+      context: .
+      dockerfile: Dockerfile.tts-isolated
+      args:
+        ENABLE_CHATTERBOX_GPU: ${ENABLE_CHATTERBOX_GPU:-false}
+        ENABLE_PIPER_TTS: ${ENABLE_PIPER_TTS:-true}
+    container_name: simplify-live-tts-isolated
+    restart: unless-stopped
+    # Strictly internal: NOT bound on any host port; reachable only by simplify-live-core over bridge network
+    expose:
+      - "8101"
+    environment:
+      PORT: "8101"
+      SIMPLIFY_LIVE_TTS_CACHE: /tts-models
+      SIMPLIFY_LIVE_MAX_TTS_MODELS: ${SIMPLIFY_LIVE_MAX_TTS_MODELS:-2}
+      SIMPLIFY_LIVE_ENABLE_PIPER: ${SIMPLIFY_LIVE_ENABLE_PIPER:-true}
+      SIMPLIFY_LIVE_INTERNAL_SECRET: ${SIMPLIFY_LIVE_INTERNAL_SECRET:?SIMPLIFY_LIVE_INTERNAL_SECRET is required}
+      SIMPLIFY_LIVE_REQUIRE_INTERNAL_SECRET: "true"
+      SIMPLIFY_LIVE_REQUIRE_VERIFY_SHA256: "true"
+      SIMPLIFY_LIVE_RATE_LIMIT_PER_MIN: ${SIMPLIFY_LIVE_RATE_LIMIT_PER_MIN:-180}
+      ENABLE_CHATTERBOX_GPU: ${ENABLE_CHATTERBOX_GPU:-false}
+    volumes:
+      - simplify_live_tts_models:/tts-models
+    deploy:
+      resources:
+        limits:
+          cpus: "${TTS_CPU_LIMIT:-2.0}"
+          memory: "${TTS_MEMORY_LIMIT:-2000M}"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8101/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - simplify_live_internal
+
+  simplify-live-provisioner:
+    profiles: ["provision"]
+    build:
+      context: .
+      dockerfile: Dockerfile.cpu
+    container_name: simplify-live-provisioner
+    command:
+      [
+        "sh",
+        "-c",
+        "pip install --no-cache-dir torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu && python -m scripts.fetch_verified_models --core-dir /models --tts-dir /tts-models"
+      ]
+    environment:
+      SIMPLIFY_LIVE_MODEL_CACHE: /models
+      SIMPLIFY_LIVE_TTS_CACHE: /tts-models
+      HF_HOME: /models/.hf_cache
+    volumes:
+      - simplify_live_models:/models
+      - simplify_live_tts_models:/tts-models
+    networks:
+      - simplify_live_internal
+
+volumes:
+  simplify_live_models:
+  simplify_live_tts_models:
+
+networks:
+  simplify_live_internal:
+    driver: bridge

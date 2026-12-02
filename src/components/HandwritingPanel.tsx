@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect } from "react";
 import { PenTool, Upload, RefreshCw, ShieldAlert, Plus, BookOpen, Clock, Trash2, History } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { performLocalOcr } from "../utils/localOcr";
+import { compressAnyImportedAssetInBackground } from "../utils/documentCompressionEngine";
 
 interface HandwritingPanelProps {
   onInsertText: (text: string) => void;
@@ -14,10 +16,11 @@ interface ScanRecord {
 }
 
 export default function HandwritingPanel({ onInsertText }: HandwritingPanelProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [extractedText, setExtractedText] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [loadingStatus, setLoadingStatus] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   
@@ -89,18 +92,20 @@ export default function HandwritingPanel({ onInsertText }: HandwritingPanelProps
     }
   };
 
-  const processFile = (file: File) => {
-    if (file.size > 5 * 1024 * 1024) {
-      setError("Le fichier est trop volumineux (max 5 MB).");
+  const processFile = async (file: File) => {
+    if (file.size > 15 * 1024 * 1024) {
+      setError("Le fichier est trop volumineux (max 15 MB).");
       return;
     }
+    const compressed = await compressAnyImportedAssetInBackground(file, "handwriting_panel").catch(() => null);
+    const workingFile = compressed?.optimizedFile || file;
     const reader = new FileReader();
     reader.onload = (event) => {
       setImagePreview(event.target?.result as string);
       setExtractedText(null);
       setError(null);
     };
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(workingFile);
   };
 
   const triggerFileInput = () => {
@@ -111,34 +116,69 @@ export default function HandwritingPanel({ onInsertText }: HandwritingPanelProps
     if (!imagePreview) return;
     setIsLoading(true);
     setError(null);
+    setLoadingStatus("Analyse du manuscrit en cours...");
+
+    const ocrLang =
+      i18n.language === "ar"
+        ? "ara+eng"
+        : i18n.language === "es"
+        ? "spa+eng"
+        : i18n.language === "pt"
+        ? "por+eng"
+        : "fra+eng";
 
     try {
-      const mimeTypeMatch = imagePreview.match(/^data:(image\/\w+);base64,/);
+      const mimeTypeMatch = imagePreview.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
       const mimeType = mimeTypeMatch ? mimeTypeMatch[1] : "image/jpeg";
 
-      const response = await fetch("/api/gemini/handwriting", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          image: imagePreview,
-          mimeType,
-        }),
-      });
+      let transcribedText = "";
+      let shouldFallbackLocal = false;
 
-      if (!response.ok) {
-        throw new Error("Erreur du serveur lors de la numérisation du manuscrit.");
+      try {
+        const response = await fetch("/api/gemini/handwriting", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            image: imagePreview,
+            mimeType,
+          }),
+        });
+
+        if (response.ok) {
+          const result = await response.json();
+          if (result && typeof result.text === "string" && result.text.trim().length > 0 && !result.fallbackLocal) {
+            transcribedText = result.text.trim();
+          } else {
+            shouldFallbackLocal = true;
+          }
+        } else {
+          shouldFallbackLocal = true;
+        }
+      } catch (_networkErr) {
+        shouldFallbackLocal = true;
       }
 
-      const result = await response.json();
-      setExtractedText(result.text);
-      if (result.text) {
-        saveToHistory(result.text);
+      if (shouldFallbackLocal && !transcribedText) {
+        setLoadingStatus("Transcription locale haute précision en cours...");
+        const localResult = await performLocalOcr(imagePreview, {
+          language: ocrLang,
+          onProgress: (_pct, msg) => setLoadingStatus(msg),
+        });
+        transcribedText = (localResult.text || "").trim();
+      }
+
+      if (transcribedText) {
+        setExtractedText(transcribedText);
+        saveToHistory(transcribedText);
+      } else {
+        setError("Aucun texte lisible n'a pu être détecté sur cette image. Essayez avec une photo plus nette et bien éclairée.");
       }
     } catch (err: any) {
-      console.error(err);
-      setError(err.message || "Impossible de numériser le manuscrit. Vérifiez votre connexion.");
+      console.warn("Handwriting scan error:", err);
+      setError(err?.message || "Impossible de numériser le manuscrit. Veuillez réessayer avec une image plus nette.");
     } finally {
       setIsLoading(false);
+      setLoadingStatus("");
     }
   };
 
@@ -285,7 +325,9 @@ export default function HandwritingPanel({ onInsertText }: HandwritingPanelProps
         <div className="flex flex-col items-center justify-center py-12 space-y-4 border border-slate-200 bg-slate-50/80 rounded-sm">
           <RefreshCw className="text-indigo-600 animate-spin" size={28} />
           <div className="text-center px-4">
-            <p className="text-xs font-bold text-slate-800 uppercase tracking-wider">Déchiffrage en cours...</p>
+            <p className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+              {loadingStatus || "Déchiffrage en cours..."}
+            </p>
             <p className="text-[10px] text-slate-400 mt-1 font-mono uppercase">L'IA analyse l'écriture et retranscrit le texte.</p>
           </div>
         </div>
